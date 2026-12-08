@@ -61,6 +61,39 @@ func (e APIKeySecurityIn) Valid() bool {
 	}
 }
 
+// Defines values for AgentBindingEnvironmentStatus.
+const (
+	NoGateway         AgentBindingEnvironmentStatus = "noGateway"
+	Resolved          AgentBindingEnvironmentStatus = "resolved"
+	TargetMissing     AgentBindingEnvironmentStatus = "targetMissing"
+	TargetNotDeployed AgentBindingEnvironmentStatus = "targetNotDeployed"
+	TargetNotOAuth    AgentBindingEnvironmentStatus = "targetNotOAuth"
+	TargetNotProxied  AgentBindingEnvironmentStatus = "targetNotProxied"
+	TargetReplaced    AgentBindingEnvironmentStatus = "targetReplaced"
+)
+
+// Valid indicates whether the value is a known member of the AgentBindingEnvironmentStatus enum.
+func (e AgentBindingEnvironmentStatus) Valid() bool {
+	switch e {
+	case NoGateway:
+		return true
+	case Resolved:
+		return true
+	case TargetMissing:
+		return true
+	case TargetNotDeployed:
+		return true
+	case TargetNotOAuth:
+		return true
+	case TargetNotProxied:
+		return true
+	case TargetReplaced:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentCardResponseSource.
 const (
 	AgentCardResponseSourceExternal AgentCardResponseSource = "external"
@@ -2434,6 +2467,67 @@ type AddAgentKindVersionRequest struct {
 	Version string `json:"version"`
 }
 
+// AgentBindingEnvironment defines model for AgentBindingEnvironment.
+type AgentBindingEnvironment struct {
+	// CardUrl The target's agent card URL
+	CardUrl *string `json:"cardUrl,omitempty"`
+
+	// Name Environment name
+	Name string `json:"name"`
+
+	// Reason Why the target cannot be called, when status is not resolved
+	Reason *string `json:"reason,omitempty"`
+
+	// Status Whether the caller can call the target in this environment
+	Status AgentBindingEnvironmentStatus `json:"status"`
+
+	// Url The target's A2A endpoint as the caller reaches it
+	Url *string `json:"url,omitempty"`
+}
+
+// AgentBindingEnvironmentStatus Whether the caller can call the target in this environment
+type AgentBindingEnvironmentStatus string
+
+// AgentBindingListResponse defines model for AgentBindingListResponse.
+type AgentBindingListResponse struct {
+	Bindings   []AgentBindingResponse `json:"bindings"`
+	Pagination PaginationInfo         `json:"pagination"`
+}
+
+// AgentBindingResponse defines model for AgentBindingResponse.
+type AgentBindingResponse struct {
+	// AgentId Name of the caller agent
+	AgentId              string                      `json:"agentId"`
+	CreatedAt            time.Time                   `json:"createdAt"`
+	Description          *string                     `json:"description,omitempty"`
+	EnvironmentVariables []EnvironmentVariableConfig `json:"environmentVariables"`
+	Environments         []AgentBindingEnvironment   `json:"environments"`
+	ExposeAsEnv          bool                        `json:"exposeAsEnv"`
+	Name                 string                      `json:"name"`
+
+	// ProjectName Project of the caller agent
+	ProjectName string                     `json:"projectName"`
+	Target      AgentBindingTargetResponse `json:"target"`
+	UpdatedAt   time.Time                  `json:"updatedAt"`
+	Uuid        openapi_types.UUID         `json:"uuid"`
+}
+
+// AgentBindingTarget defines model for AgentBindingTarget.
+type AgentBindingTarget struct {
+	// AgentName Name of the target A2A agent
+	AgentName string `json:"agentName"`
+
+	// ProjectName Project of the target agent; any project of the caller's organization
+	ProjectName string `json:"projectName"`
+}
+
+// AgentBindingTargetResponse defines model for AgentBindingTargetResponse.
+type AgentBindingTargetResponse struct {
+	AgentName   string  `json:"agentName"`
+	DisplayName *string `json:"displayName,omitempty"`
+	ProjectName string  `json:"projectName"`
+}
+
 // AgentBuildOptionsInstrumentation defines model for AgentBuildOptionsInstrumentation.
 type AgentBuildOptionsInstrumentation struct {
 	// DefaultVersion AMP instrumentation version pre-selected on the create-agent form.
@@ -3619,6 +3713,22 @@ type CostRateLimit struct {
 	// Enabled Whether cost rate limiting is enabled
 	Enabled bool                 `json:"enabled"`
 	Reset   RateLimitResetWindow `json:"reset"`
+}
+
+// CreateAgentBindingRequest defines model for CreateAgentBindingRequest.
+type CreateAgentBindingRequest struct {
+	// Description Optional description of the binding
+	Description *string `json:"description,omitempty"`
+
+	// EnvironmentVariables Optional custom names for the url and cardurl variables. Defaults are <NAME>_URL and <NAME>_CARD_URL.
+	EnvironmentVariables *[]EnvironmentVariableConfig `json:"environmentVariables,omitempty"`
+
+	// ExposeAsEnv Inject the target's endpoint (key url) and agent card URL (key cardurl) into the caller as environment variables
+	ExposeAsEnv *bool `json:"exposeAsEnv,omitempty"`
+
+	// Name Name of the binding; the default environment variable names derive from it
+	Name   string             `json:"name"`
+	Target AgentBindingTarget `json:"target"`
 }
 
 // CreateAgentModelConfigRequest defines model for CreateAgentModelConfigRequest.
@@ -7984,6 +8094,18 @@ type UpdateAgentBasicInfoRequest struct {
 	Labels *Labels `json:"labels,omitempty"`
 }
 
+// UpdateAgentBindingRequest defines model for UpdateAgentBindingRequest.
+type UpdateAgentBindingRequest struct {
+	// Description New description of the binding
+	Description *string `json:"description,omitempty"`
+
+	// EnvironmentVariables New names for the url and cardurl variables; only for a binding exposed as environment variables
+	EnvironmentVariables *[]EnvironmentVariableConfig `json:"environmentVariables,omitempty"`
+
+	// ExposeAsEnv Inject the target's addresses into the caller as environment variables
+	ExposeAsEnv *bool `json:"exposeAsEnv,omitempty"`
+}
+
 // UpdateAgentBuildParametersRequest defines model for UpdateAgentBuildParametersRequest.
 type UpdateAgentBuildParametersRequest struct {
 	AgentType      AgentType       `json:"agentType"`
@@ -8724,6 +8846,15 @@ type GetAgentParams struct {
 // GetAgentParamsView defines parameters for GetAgent.
 type GetAgentParamsView string
 
+// ListAgentBindingsParams defines parameters for ListAgentBindings.
+type ListAgentBindingsParams struct {
+	// Limit Maximum number of results to return
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of results to skip
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // GetAgentBuildsParams defines parameters for GetAgentBuilds.
 type GetAgentBuildsParams struct {
 	// Limit Maximum number of results to return
@@ -9294,6 +9425,12 @@ type CreateAgentJSONRequestBody = CreateAgentRequest
 
 // UpdateAgentJSONRequestBody defines body for UpdateAgent for application/json ContentType.
 type UpdateAgentJSONRequestBody = UpdateAgentBasicInfoRequest
+
+// CreateAgentBindingJSONRequestBody defines body for CreateAgentBinding for application/json ContentType.
+type CreateAgentBindingJSONRequestBody = CreateAgentBindingRequest
+
+// UpdateAgentBindingJSONRequestBody defines body for UpdateAgentBinding for application/json ContentType.
+type UpdateAgentBindingJSONRequestBody = UpdateAgentBindingRequest
 
 // UpdateAgentBuildParametersJSONRequestBody defines body for UpdateAgentBuildParameters for application/json ContentType.
 type UpdateAgentBuildParametersJSONRequestBody = UpdateAgentBuildParametersRequest
