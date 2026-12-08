@@ -858,3 +858,30 @@ func (s *agentConfigurationService) recordAgentBindingUpdate(
 		audit.Detail("updatedFields", updatedFields),
 	)
 }
+
+// ListUnresolvedAgentBindings returns the names of the agent's bindings that inject variables in
+// environmentName while their target cannot be called there, so the variables would point at
+// nothing. A binding that is not exposed in the environment is left out: it injects nothing, and
+// its target is merely absent from search there.
+func (s *agentConfigurationService) ListUnresolvedAgentBindings(
+	ctx context.Context, agentID, ouID, projectName, environmentName string,
+) (map[string]struct{}, error) {
+	configured, err := s.listConfigsWithEnvVars(ctx, agentID, ouID, projectName, environmentName)
+	if err != nil {
+		return nil, err
+	}
+	unresolved := make(map[string]struct{})
+	for _, entry := range configured {
+		if entry.config.TypeID != models.AgentConfigTypeIDAgent {
+			continue
+		}
+		res, err := s.resolveAgentBindingEnv(ctx, ouID, entry.config, environmentName, entry.vars[0].EnvironmentUUID, platformAgentPolicy)
+		if err != nil {
+			return nil, err
+		}
+		if res.Status != agentBindingResolved {
+			unresolved[entry.config.Name] = struct{}{}
+		}
+	}
+	return unresolved, nil
+}

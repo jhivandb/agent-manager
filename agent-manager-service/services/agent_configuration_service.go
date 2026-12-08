@@ -105,6 +105,9 @@ type AgentConfigurationService interface {
 	// already decided to refuse, to say which configurations the target environment is
 	// missing rather than describing them all as LLM configuration.
 	ListSystemManagedConfigs(ctx context.Context, agentID, ouID, projectName, environmentName string) ([]SystemManagedConfigRef, error)
+	// ListUnresolvedAgentBindings returns the names of the agent's bindings that are exposed as
+	// environment variables in environmentName but whose target cannot be called there.
+	ListUnresolvedAgentBindings(ctx context.Context, agentID, ouID, projectName, environmentName string) (map[string]struct{}, error)
 	// CreateAgentBinding binds the caller agent to a target A2A agent of its organization.
 	CreateAgentBinding(ctx context.Context, ouID, projectName, agentName string, req models.CreateAgentBindingRequest) (*models.AgentBindingResponse, error)
 	GetAgentBinding(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string) (*models.AgentBindingResponse, error)
@@ -6661,11 +6664,16 @@ func (s *agentConfigurationService) BuildSystemManagedEnvVarsFromConfig(
 
 		urlValue := ""
 		providerValue := ""
+		cardURLValue := ""
 		switch config.TypeID {
 		case models.AgentConfigTypeIDLLM:
 			urlValue, providerValue, err = s.systemManagedLLMURL(ctx, config, ouID, environmentName, envUUID)
 		case models.AgentConfigTypeIDMCP:
 			urlValue, err = s.systemManagedMCPURL(ctx, config, ouID, environmentName, envUUID)
+		case models.AgentConfigTypeIDAgent:
+			var res agentBindingResolution
+			res, err = s.resolveAgentBindingEnv(ctx, ouID, config, environmentName, envUUID, platformAgentPolicy)
+			urlValue, cardURLValue = res.URL, res.CardURL
 		default:
 			err = nil
 		}
@@ -6685,6 +6693,8 @@ func (s *agentConfigurationService) BuildSystemManagedEnvVarsFromConfig(
 				}
 			case v.VariableKey == "url":
 				envVar.Value = urlValue
+			case v.VariableKey == agentBindingCardURLKey:
+				envVar.Value = cardURLValue
 			case v.VariableKey == "provider":
 				if providerValue == "" {
 					// Unresolved handle: leave the variable out, as buildLLMEnvVars does.

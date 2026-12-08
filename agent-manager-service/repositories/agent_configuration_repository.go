@@ -387,6 +387,7 @@ func (r *agentConfigurationRepository) Count(ctx context.Context, ouID string) (
 func (r *agentConfigurationRepository) ListByAgent(ctx context.Context, ouID, projectName, agentName string, limit, offset int) ([]models.AgentConfiguration, error) {
 	var configs []models.AgentConfiguration
 	err := r.db.WithContext(ctx).
+		Preload("Target").
 		Where("ou_id = ? AND project_name = ? AND agent_id = ?", ouID, projectName, agentName).
 		Order("created_at DESC").
 		Limit(limit).

@@ -744,6 +744,17 @@ type stubAgentConfigurationServiceForPromote struct {
 	SystemConfigsFunc  func(ctx context.Context, agentID, ouID, projectName, environmentName string) ([]SystemManagedConfigRef, error)
 	UnresolvedMCPsFunc func(ctx context.Context, agentID, ouID, projectName, environmentName string) (map[string]struct{}, error)
 	ReconcileMCPsFunc  func(ctx context.Context, agentID, ouID, projectName, environmentName string) error
+
+	UnresolvedAgentBindingsFunc func(ctx context.Context, agentID, ouID, projectName, environmentName string) (map[string]struct{}, error)
+}
+
+// Defaults to "every exposed agent binding resolves", so tests that predate the agent binding
+// check are unaffected by it.
+func (s *stubAgentConfigurationServiceForPromote) ListUnresolvedAgentBindings(ctx context.Context, agentID, ouID, projectName, environmentName string) (map[string]struct{}, error) {
+	if s.UnresolvedAgentBindingsFunc == nil {
+		return map[string]struct{}{}, nil
+	}
+	return s.UnresolvedAgentBindingsFunc(ctx, agentID, ouID, projectName, environmentName)
 }
 
 // Defaults to "no configuration to describe", so tests that predate the block's

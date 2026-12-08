@@ -6016,6 +6016,9 @@ func (s *agentManagerService) PromoteAgent(ctx context.Context, ouID string, pro
 	if err := s.assertMCPBindingsSurvivePromotion(ctx, agentName, ouID, projectName, req.SourceEnvironment, req.TargetEnvironment); err != nil {
 		return err
 	}
+	if err := s.assertAgentBindingsSurvivePromotion(ctx, agentName, ouID, projectName, req.SourceEnvironment, req.TargetEnvironment); err != nil {
+		return err
+	}
 
 	// Build the target environment's system-managed env vars from the DB. We always
 	// inject these so the target binding has its OWN system credentials, regardless of
@@ -6502,6 +6505,52 @@ func (s *agentManagerService) assertMCPBindingsSurvivePromotion(
 		"sourceEnvironment", sourceEnv, "connections", brokenList)
 	message, reason := mcpPromotionBlockText(brokenByPromotion, targetEnv)
 	return utils.NewInvalidInputError(message, reason)
+}
+
+// assertAgentBindingsSurvivePromotion refuses a promotion that would leave an agent binding's
+// injected address pointing at nothing: the binding is exposed as environment variables and
+// resolves in sourceEnv, but its target cannot be called in targetEnv. A binding unresolved in
+// both is let through, as for MCP; a binding that only grants access injects nothing and never
+// blocks.
+func (s *agentManagerService) assertAgentBindingsSurvivePromotion(
+	ctx context.Context, agentName, ouID, projectName, sourceEnv, targetEnv string,
+) error {
+	targetUnresolved, err := s.agentConfigurationService.ListUnresolvedAgentBindings(ctx, agentName, ouID, projectName, targetEnv)
+	if err != nil {
+		return fmt.Errorf("failed to check agent bindings in target environment %q: %w", targetEnv, err)
+	}
+	if len(targetUnresolved) == 0 {
+		return nil
+	}
+	sourceUnresolved, err := s.agentConfigurationService.ListUnresolvedAgentBindings(ctx, agentName, ouID, projectName, sourceEnv)
+	if err != nil {
+		return fmt.Errorf("failed to check agent bindings in source environment %q: %w", sourceEnv, err)
+	}
+	var broken []string
+	for name := range targetUnresolved {
+		if _, alsoInSource := sourceUnresolved[name]; !alsoInSource {
+			broken = append(broken, name)
+		}
+	}
+	if len(broken) == 0 {
+		return nil
+	}
+	sort.Strings(broken)
+	s.logPromotionBlocked(ouID, projectName, agentName, targetEnv,
+		"agent bindings exposed as environment variables reach their target in the source environment but not in the "+
+			"target — promoting would deploy the agent with addresses that answer nothing",
+		"sourceEnvironment", sourceEnv, "bindings", strings.Join(broken, ", "))
+	message, reason := agentBindingPromotionBlockText(broken, targetEnv)
+	return utils.NewInvalidInputError(message, reason)
+}
+
+func agentBindingPromotionBlockText(names []string, targetEnv string) (message, reason string) {
+	noun, isNot, it := "agent binding", "is not deployed", "it"
+	if len(names) > 1 {
+		noun, isNot, it = "agent bindings", "are not deployed", "them"
+	}
+	return fmt.Sprintf("Promotion blocked: %s %s %s in %q", noun, briefConnectionList(clampedConfigNames(names)), isNot, targetEnv),
+		fmt.Sprintf("deploy the target to %q, or stop exposing %s as environment variables, then promote", targetEnv, it)
 }
 
 // assertLLMConfigsPresentInTarget refuses a promotion that would carry an LLM provider
