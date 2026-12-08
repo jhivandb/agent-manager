@@ -170,6 +170,8 @@ type EnvConfigTemplate struct {
 type agentConfigurationService struct {
 	db                        *gorm.DB
 	agentConfigRepo           repositories.AgentConfigurationRepository
+	endpointConfigRepo        repositories.AgentConfigRepository
+	a2aProxyRepo              repositories.A2AProxyRepository
 	envMappingRepo            repositories.EnvAgentModelMappingRepository
 	envMCPMappingRepo         repositories.EnvAgentMCPMappingRepository
 	envVariableRepo           repositories.AgentEnvConfigVariableRepository
@@ -982,6 +984,8 @@ type envCredentialData struct {
 func NewAgentConfigurationService(
 	db *gorm.DB,
 	agentConfigRepo repositories.AgentConfigurationRepository,
+	endpointConfigRepo repositories.AgentConfigRepository,
+	a2aProxyRepo repositories.A2AProxyRepository,
 	envMappingRepo repositories.EnvAgentModelMappingRepository,
 	envMCPMappingRepo repositories.EnvAgentMCPMappingRepository,
 	envVariableRepo repositories.AgentEnvConfigVariableRepository,
@@ -1006,6 +1010,8 @@ func NewAgentConfigurationService(
 	svc := &agentConfigurationService{
 		db:                        db,
 		agentConfigRepo:           agentConfigRepo,
+		endpointConfigRepo:        endpointConfigRepo,
+		a2aProxyRepo:              a2aProxyRepo,
 		envMappingRepo:            envMappingRepo,
 		envMCPMappingRepo:         envMCPMappingRepo,
 		envVariableRepo:           envVariableRepo,
