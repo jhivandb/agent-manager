@@ -81,4 +81,5 @@ var migrations = []migration{
 	migration058,
 	migration059,
 	migration060,
+	migration061,
 }

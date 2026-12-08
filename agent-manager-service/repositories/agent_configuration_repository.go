@@ -117,6 +117,18 @@ type AgentConfigurationRepository interface {
 
 	// Exists checks if configuration exists
 	Exists(ctx context.Context, configUUID uuid.UUID, ouID string) (bool, error)
+
+	// SetAgentTarget records the agent an agent-type configuration is bound to, inserting its
+	// agent_config_target row or replacing the existing one.
+	SetAgentTarget(ctx context.Context, tx *gorm.DB, target *models.AgentConfigTarget) error
+
+	// SetAgentTargetExposeAsEnv switches whether a binding injects its target's address into
+	// the caller as environment variables.
+	SetAgentTargetExposeAsEnv(ctx context.Context, tx *gorm.DB, configUUID uuid.UUID, expose bool) error
+
+	// ListAgentBindingsByAgent returns every agent-type configuration of one caller, oldest
+	// first, with its target and variable rows preloaded.
+	ListAgentBindingsByAgent(ctx context.Context, ouID, projectName, agentID string) ([]models.AgentConfiguration, error)
 }
 
 type agentConfigurationRepository struct {
@@ -158,6 +170,7 @@ func (r *agentConfigurationRepository) GetByUUID(ctx context.Context, configUUID
 		Preload("EnvMCPMappings.MCPProxy.Endpoints").
 		Preload("EnvMCPMappings.MCPProxy.Endpoints.Environments").
 		Preload("EnvVariables").
+		Preload("Target").
 		Where("uuid = ? AND ou_id = ?", configUUID, ouID).
 		First(&config).Error
 	if err == nil {
@@ -182,6 +195,7 @@ func (r *agentConfigurationRepository) GetByAgentID(ctx context.Context, agentID
 		Preload("EnvMCPMappings.MCPProxy.Endpoints").
 		Preload("EnvMCPMappings.MCPProxy.Endpoints.Environments").
 		Preload("EnvVariables").
+		Preload("Target").
 		Where("agent_id = ? AND ou_id = ?", agentID, ouID).
 		First(&config).Error
 	if err == nil {
@@ -431,4 +445,43 @@ func (r *agentConfigurationRepository) Exists(ctx context.Context, configUUID uu
 		Where("uuid = ? AND ou_id = ?", configUUID, ouID).
 		Count(&count).Error
 	return count > 0, err
+}
+
+// SetAgentTarget upserts the binding's target row; the target fields and the expose switch
+// all take the given values.
+func (r *agentConfigurationRepository) SetAgentTarget(ctx context.Context, tx *gorm.DB, target *models.AgentConfigTarget) error {
+	target.TypeID = models.AgentConfigTypeIDAgent
+	return tx.WithContext(ctx).
+		Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "config_uuid"}},
+			DoUpdates: clause.Assignments(map[string]any{
+				"target_project_name": target.TargetProjectName,
+				"target_agent_name":   target.TargetAgentName,
+				"target_agent_uuid":   target.TargetAgentUUID,
+				"expose_as_env":       target.ExposeAsEnv,
+				"updated_at":          gorm.Expr("CURRENT_TIMESTAMP"),
+			}),
+		}).
+		Create(target).Error
+}
+
+func (r *agentConfigurationRepository) SetAgentTargetExposeAsEnv(ctx context.Context, tx *gorm.DB, configUUID uuid.UUID, expose bool) error {
+	return tx.WithContext(ctx).
+		Model(&models.AgentConfigTarget{}).
+		Where("config_uuid = ?", configUUID).
+		Updates(map[string]any{"expose_as_env": expose, "updated_at": gorm.Expr("CURRENT_TIMESTAMP")}).Error
+}
+
+func (r *agentConfigurationRepository) ListAgentBindingsByAgent(ctx context.Context, ouID, projectName, agentID string) ([]models.AgentConfiguration, error) {
+	var configs []models.AgentConfiguration
+	err := r.db.WithContext(ctx).
+		Preload("Target").
+		Preload("EnvVariables").
+		Where("ou_id = ? AND project_name = ? AND agent_id = ? AND type_id = ?", ouID, projectName, agentID, models.AgentConfigTypeIDAgent).
+		Order("created_at").
+		Find(&configs).Error
+	if err != nil {
+		return nil, fmt.Errorf("list agent bindings of agent: %w", err)
+	}
+	return configs, nil
 }

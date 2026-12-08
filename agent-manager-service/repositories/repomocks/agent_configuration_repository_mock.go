@@ -48,6 +48,9 @@ import (
 //			ListFunc: func(ctx context.Context, ouID string, limit int, offset int) ([]models.AgentConfiguration, error) {
 //				panic("mock out the List method")
 //			},
+//			ListAgentBindingsByAgentFunc: func(ctx context.Context, ouID string, projectName string, agentID string) ([]models.AgentConfiguration, error) {
+//				panic("mock out the ListAgentBindingsByAgent method")
+//			},
 //			ListByAgentFunc: func(ctx context.Context, ouID string, projectName string, agentName string, limit int, offset int) ([]models.AgentConfiguration, error) {
 //				panic("mock out the ListByAgent method")
 //			},
@@ -65,6 +68,12 @@ import (
 //			},
 //			ListMCPServersByAgentFunc: func(ctx context.Context, ouID string, projectName string, agentID string) ([]models.AgentConfiguration, error) {
 //				panic("mock out the ListMCPServersByAgent method")
+//			},
+//			SetAgentTargetFunc: func(ctx context.Context, tx *gorm.DB, target *models.AgentConfigTarget) error {
+//				panic("mock out the SetAgentTarget method")
+//			},
+//			SetAgentTargetExposeAsEnvFunc: func(ctx context.Context, tx *gorm.DB, configUUID uuid.UUID, expose bool) error {
+//				panic("mock out the SetAgentTargetExposeAsEnv method")
 //			},
 //			SetMCPEnvScopeFunc: func(ctx context.Context, tx *gorm.DB, configUUID uuid.UUID, exclude []uuid.UUID, include []uuid.UUID) error {
 //				panic("mock out the SetMCPEnvScope method")
@@ -112,6 +121,9 @@ type AgentConfigurationRepositoryMock struct {
 	// ListFunc mocks the List method.
 	ListFunc func(ctx context.Context, ouID string, limit int, offset int) ([]models.AgentConfiguration, error)
 
+	// ListAgentBindingsByAgentFunc mocks the ListAgentBindingsByAgent method.
+	ListAgentBindingsByAgentFunc func(ctx context.Context, ouID string, projectName string, agentID string) ([]models.AgentConfiguration, error)
+
 	// ListByAgentFunc mocks the ListByAgent method.
 	ListByAgentFunc func(ctx context.Context, ouID string, projectName string, agentName string, limit int, offset int) ([]models.AgentConfiguration, error)
 
@@ -129,6 +141,12 @@ type AgentConfigurationRepositoryMock struct {
 
 	// ListMCPServersByAgentFunc mocks the ListMCPServersByAgent method.
 	ListMCPServersByAgentFunc func(ctx context.Context, ouID string, projectName string, agentID string) ([]models.AgentConfiguration, error)
+
+	// SetAgentTargetFunc mocks the SetAgentTarget method.
+	SetAgentTargetFunc func(ctx context.Context, tx *gorm.DB, target *models.AgentConfigTarget) error
+
+	// SetAgentTargetExposeAsEnvFunc mocks the SetAgentTargetExposeAsEnv method.
+	SetAgentTargetExposeAsEnvFunc func(ctx context.Context, tx *gorm.DB, configUUID uuid.UUID, expose bool) error
 
 	// SetMCPEnvScopeFunc mocks the SetMCPEnvScope method.
 	SetMCPEnvScopeFunc func(ctx context.Context, tx *gorm.DB, configUUID uuid.UUID, exclude []uuid.UUID, include []uuid.UUID) error
@@ -239,6 +257,17 @@ type AgentConfigurationRepositoryMock struct {
 			// Offset is the offset argument value.
 			Offset int
 		}
+		// ListAgentBindingsByAgent holds details about calls to the ListAgentBindingsByAgent method.
+		ListAgentBindingsByAgent []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// ProjectName is the projectName argument value.
+			ProjectName string
+			// AgentID is the agentID argument value.
+			AgentID string
+		}
 		// ListByAgent holds details about calls to the ListByAgent method.
 		ListByAgent []struct {
 			// Ctx is the ctx argument value.
@@ -313,6 +342,26 @@ type AgentConfigurationRepositoryMock struct {
 			// AgentID is the agentID argument value.
 			AgentID string
 		}
+		// SetAgentTarget holds details about calls to the SetAgentTarget method.
+		SetAgentTarget []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// Target is the target argument value.
+			Target *models.AgentConfigTarget
+		}
+		// SetAgentTargetExposeAsEnv holds details about calls to the SetAgentTargetExposeAsEnv method.
+		SetAgentTargetExposeAsEnv []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// ConfigUUID is the configUUID argument value.
+			ConfigUUID uuid.UUID
+			// Expose is the expose argument value.
+			Expose bool
+		}
 		// SetMCPEnvScope holds details about calls to the SetMCPEnvScope method.
 		SetMCPEnvScope []struct {
 			// Ctx is the ctx argument value.
@@ -347,25 +396,28 @@ type AgentConfigurationRepositoryMock struct {
 			Config *models.AgentConfiguration
 		}
 	}
-	lockClearMCPProxyRef      sync.RWMutex
-	lockCount                 sync.RWMutex
-	lockCountByAgent          sync.RWMutex
-	lockCountByAgentAndType   sync.RWMutex
-	lockCreate                sync.RWMutex
-	lockDelete                sync.RWMutex
-	lockExists                sync.RWMutex
-	lockGetByAgentID          sync.RWMutex
-	lockGetByUUID             sync.RWMutex
-	lockList                  sync.RWMutex
-	lockListByAgent           sync.RWMutex
-	lockListByAgentAndType    sync.RWMutex
-	lockListLLMConfigsByAgent sync.RWMutex
-	lockListMCPConfigsByAgent sync.RWMutex
-	lockListMCPConfigsByProxy sync.RWMutex
-	lockListMCPServersByAgent sync.RWMutex
-	lockSetMCPEnvScope        sync.RWMutex
-	lockSetMCPProxyRef        sync.RWMutex
-	lockUpdate                sync.RWMutex
+	lockClearMCPProxyRef          sync.RWMutex
+	lockCount                     sync.RWMutex
+	lockCountByAgent              sync.RWMutex
+	lockCountByAgentAndType       sync.RWMutex
+	lockCreate                    sync.RWMutex
+	lockDelete                    sync.RWMutex
+	lockExists                    sync.RWMutex
+	lockGetByAgentID              sync.RWMutex
+	lockGetByUUID                 sync.RWMutex
+	lockList                      sync.RWMutex
+	lockListAgentBindingsByAgent  sync.RWMutex
+	lockListByAgent               sync.RWMutex
+	lockListByAgentAndType        sync.RWMutex
+	lockListLLMConfigsByAgent     sync.RWMutex
+	lockListMCPConfigsByAgent     sync.RWMutex
+	lockListMCPConfigsByProxy     sync.RWMutex
+	lockListMCPServersByAgent     sync.RWMutex
+	lockSetAgentTarget            sync.RWMutex
+	lockSetAgentTargetExposeAsEnv sync.RWMutex
+	lockSetMCPEnvScope            sync.RWMutex
+	lockSetMCPProxyRef            sync.RWMutex
+	lockUpdate                    sync.RWMutex
 }
 
 // ClearMCPProxyRef calls ClearMCPProxyRefFunc.
@@ -784,6 +836,50 @@ func (mock *AgentConfigurationRepositoryMock) ListCalls() []struct {
 	return calls
 }
 
+// ListAgentBindingsByAgent calls ListAgentBindingsByAgentFunc.
+func (mock *AgentConfigurationRepositoryMock) ListAgentBindingsByAgent(ctx context.Context, ouID string, projectName string, agentID string) ([]models.AgentConfiguration, error) {
+	if mock.ListAgentBindingsByAgentFunc == nil {
+		panic("AgentConfigurationRepositoryMock.ListAgentBindingsByAgentFunc: method is nil but AgentConfigurationRepository.ListAgentBindingsByAgent was just called")
+	}
+	callInfo := struct {
+		Ctx         context.Context
+		OuID        string
+		ProjectName string
+		AgentID     string
+	}{
+		Ctx:         ctx,
+		OuID:        ouID,
+		ProjectName: projectName,
+		AgentID:     agentID,
+	}
+	mock.lockListAgentBindingsByAgent.Lock()
+	mock.calls.ListAgentBindingsByAgent = append(mock.calls.ListAgentBindingsByAgent, callInfo)
+	mock.lockListAgentBindingsByAgent.Unlock()
+	return mock.ListAgentBindingsByAgentFunc(ctx, ouID, projectName, agentID)
+}
+
+// ListAgentBindingsByAgentCalls gets all the calls that were made to ListAgentBindingsByAgent.
+// Check the length with:
+//
+//	len(mockedAgentConfigurationRepository.ListAgentBindingsByAgentCalls())
+func (mock *AgentConfigurationRepositoryMock) ListAgentBindingsByAgentCalls() []struct {
+	Ctx         context.Context
+	OuID        string
+	ProjectName string
+	AgentID     string
+} {
+	var calls []struct {
+		Ctx         context.Context
+		OuID        string
+		ProjectName string
+		AgentID     string
+	}
+	mock.lockListAgentBindingsByAgent.RLock()
+	calls = mock.calls.ListAgentBindingsByAgent
+	mock.lockListAgentBindingsByAgent.RUnlock()
+	return calls
+}
+
 // ListByAgent calls ListByAgentFunc.
 func (mock *AgentConfigurationRepositoryMock) ListByAgent(ctx context.Context, ouID string, projectName string, agentName string, limit int, offset int) ([]models.AgentConfiguration, error) {
 	if mock.ListByAgentFunc == nil {
@@ -1061,6 +1157,90 @@ func (mock *AgentConfigurationRepositoryMock) ListMCPServersByAgentCalls() []str
 	mock.lockListMCPServersByAgent.RLock()
 	calls = mock.calls.ListMCPServersByAgent
 	mock.lockListMCPServersByAgent.RUnlock()
+	return calls
+}
+
+// SetAgentTarget calls SetAgentTargetFunc.
+func (mock *AgentConfigurationRepositoryMock) SetAgentTarget(ctx context.Context, tx *gorm.DB, target *models.AgentConfigTarget) error {
+	if mock.SetAgentTargetFunc == nil {
+		panic("AgentConfigurationRepositoryMock.SetAgentTargetFunc: method is nil but AgentConfigurationRepository.SetAgentTarget was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		Tx     *gorm.DB
+		Target *models.AgentConfigTarget
+	}{
+		Ctx:    ctx,
+		Tx:     tx,
+		Target: target,
+	}
+	mock.lockSetAgentTarget.Lock()
+	mock.calls.SetAgentTarget = append(mock.calls.SetAgentTarget, callInfo)
+	mock.lockSetAgentTarget.Unlock()
+	return mock.SetAgentTargetFunc(ctx, tx, target)
+}
+
+// SetAgentTargetCalls gets all the calls that were made to SetAgentTarget.
+// Check the length with:
+//
+//	len(mockedAgentConfigurationRepository.SetAgentTargetCalls())
+func (mock *AgentConfigurationRepositoryMock) SetAgentTargetCalls() []struct {
+	Ctx    context.Context
+	Tx     *gorm.DB
+	Target *models.AgentConfigTarget
+} {
+	var calls []struct {
+		Ctx    context.Context
+		Tx     *gorm.DB
+		Target *models.AgentConfigTarget
+	}
+	mock.lockSetAgentTarget.RLock()
+	calls = mock.calls.SetAgentTarget
+	mock.lockSetAgentTarget.RUnlock()
+	return calls
+}
+
+// SetAgentTargetExposeAsEnv calls SetAgentTargetExposeAsEnvFunc.
+func (mock *AgentConfigurationRepositoryMock) SetAgentTargetExposeAsEnv(ctx context.Context, tx *gorm.DB, configUUID uuid.UUID, expose bool) error {
+	if mock.SetAgentTargetExposeAsEnvFunc == nil {
+		panic("AgentConfigurationRepositoryMock.SetAgentTargetExposeAsEnvFunc: method is nil but AgentConfigurationRepository.SetAgentTargetExposeAsEnv was just called")
+	}
+	callInfo := struct {
+		Ctx        context.Context
+		Tx         *gorm.DB
+		ConfigUUID uuid.UUID
+		Expose     bool
+	}{
+		Ctx:        ctx,
+		Tx:         tx,
+		ConfigUUID: configUUID,
+		Expose:     expose,
+	}
+	mock.lockSetAgentTargetExposeAsEnv.Lock()
+	mock.calls.SetAgentTargetExposeAsEnv = append(mock.calls.SetAgentTargetExposeAsEnv, callInfo)
+	mock.lockSetAgentTargetExposeAsEnv.Unlock()
+	return mock.SetAgentTargetExposeAsEnvFunc(ctx, tx, configUUID, expose)
+}
+
+// SetAgentTargetExposeAsEnvCalls gets all the calls that were made to SetAgentTargetExposeAsEnv.
+// Check the length with:
+//
+//	len(mockedAgentConfigurationRepository.SetAgentTargetExposeAsEnvCalls())
+func (mock *AgentConfigurationRepositoryMock) SetAgentTargetExposeAsEnvCalls() []struct {
+	Ctx        context.Context
+	Tx         *gorm.DB
+	ConfigUUID uuid.UUID
+	Expose     bool
+} {
+	var calls []struct {
+		Ctx        context.Context
+		Tx         *gorm.DB
+		ConfigUUID uuid.UUID
+		Expose     bool
+	}
+	mock.lockSetAgentTargetExposeAsEnv.RLock()
+	calls = mock.calls.SetAgentTargetExposeAsEnv
+	mock.lockSetAgentTargetExposeAsEnv.RUnlock()
 	return calls
 }
 

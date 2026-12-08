@@ -84,6 +84,32 @@ type AgentConfiguration struct {
 	// MCPEnvExclusions. Without it the exclusions cannot be trusted — the connection predates
 	// them — and its scope is still the environments it has env var rows in (migration050).
 	MCPScope *AgentMCPConfigScope `gorm:"foreignKey:ConfigUUID;references:UUID" json:"-"`
+
+	// Target is the agent an agent-type configuration (a binding) is bound to. Nil for LLM and
+	// MCP configurations — see migration061.
+	Target *AgentConfigTarget `gorm:"foreignKey:ConfigUUID;references:UUID" json:"target,omitempty"`
+}
+
+// AgentConfigTarget binds one agent-type AgentConfiguration to the agent it may call. The
+// target is environment-agnostic: it is resolved in each environment of the caller's pipeline
+// when read. TargetAgentUUID is the target's component UUID when the binding was made, so a
+// binding does not carry over to a later agent that reuses the name. TypeID is pinned to
+// AgentConfigTypeIDAgent and exists only to carry the composite foreign key.
+type AgentConfigTarget struct {
+	ConfigUUID        uuid.UUID `gorm:"column:config_uuid;type:uuid;primaryKey" json:"configUuid"`
+	TypeID            uint      `gorm:"column:type_id;type:integer;not null;default:3" json:"-"`
+	TargetProjectName string    `gorm:"column:target_project_name;type:varchar(255);not null" json:"targetProjectName"`
+	TargetAgentName   string    `gorm:"column:target_agent_name;type:varchar(255);not null" json:"targetAgentName"`
+	TargetAgentUUID   uuid.UUID `gorm:"column:target_agent_uuid;type:uuid;not null" json:"targetAgentUuid"`
+	// ExposeAsEnv injects the target's URL and card URL into the caller as environment variables.
+	ExposeAsEnv bool      `gorm:"column:expose_as_env;not null;default:false" json:"exposeAsEnv"`
+	CreatedAt   time.Time `gorm:"column:created_at;type:timestamp;default:CURRENT_TIMESTAMP" json:"createdAt"`
+	UpdatedAt   time.Time `gorm:"column:updated_at;type:timestamp;default:CURRENT_TIMESTAMP" json:"updatedAt"`
+}
+
+// TableName returns the table name for the AgentConfigTarget model.
+func (AgentConfigTarget) TableName() string {
+	return "agent_config_target"
 }
 
 // AgentMCPConfigProxy binds one MCP-type AgentConfiguration to the org-level MCP proxy it
