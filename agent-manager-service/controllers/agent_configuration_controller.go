@@ -59,6 +59,11 @@ type AgentConfigurationController interface {
 	CreateLLMConfigAPIKey(w http.ResponseWriter, r *http.Request)
 	RotateLLMConfigAPIKey(w http.ResponseWriter, r *http.Request)
 	RevokeLLMConfigAPIKey(w http.ResponseWriter, r *http.Request)
+	CreateAgentBinding(w http.ResponseWriter, r *http.Request)
+	ListAgentBindings(w http.ResponseWriter, r *http.Request)
+	GetAgentBinding(w http.ResponseWriter, r *http.Request)
+	UpdateAgentBinding(w http.ResponseWriter, r *http.Request)
+	DeleteAgentBinding(w http.ResponseWriter, r *http.Request)
 }
 
 type agentConfigurationController struct {

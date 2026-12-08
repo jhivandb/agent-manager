@@ -199,6 +199,27 @@ features:
         - type: "count"
           label: "MCP Config Bindings"
 
+  - code: "amp.agent-development.bind-agent-config"
+    name: "Agent-to-Agent Binding"
+    description: "Bind an agent to another A2A agent of its organization, so it may call it and, optionally, receives its address as environment variables."
+    category: "agent-development"
+    tier: "core"
+    status: "beta"
+    availability:
+      introduced_in: "1.0.0"
+    tracking:
+      event_name: "amp.agent-development.bind-agent-config"
+      event_category: "adoption"
+      platforms: ["web", "api"]
+      dimensions:
+        - name: "action"
+          type: "enum"
+          values: ["created-agent-config-binding", "updated-agent-config-binding", "deleted-agent-config-binding"]
+          required: true
+      aggregations:
+        - type: "count"
+          label: "Agent Config Bindings"
+
   - code: "amp.agent-development.build-agent"
     name: "Agent Build"
     description: "Trigger a build of an agent from its source repository into a deployable artifact."

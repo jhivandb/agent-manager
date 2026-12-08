@@ -5236,6 +5236,312 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /orgs/{orgName}/projects/{projName}/agents/{agentName}/agent-configs:
+    post:
+      summary: Bind an agent to another A2A agent
+      description: >-
+        Creates an agent binding: the caller agent may call the target A2A agent, in any project of the
+        organization, in every environment of the caller's pipeline. With exposeAsEnv the target's endpoint and
+        agent card URL are injected into the caller as environment variables.
+      operationId: createAgentBinding
+      parameters:
+        - name: orgName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Organization name
+        - name: projName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Project name
+        - name: agentName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Name of the caller agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAgentBindingRequest"
+      responses:
+        "201":
+          description: Agent binding created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentBindingResponse"
+        "400":
+          description: Invalid request, or a target that cannot be bound
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: User authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Caller or target agent not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A binding with this name or to this target already exists, or a build is in progress
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    get:
+      summary: List agent bindings
+      description: Lists the caller agent's bindings with their status in each environment
+      operationId: listAgentBindings
+      parameters:
+        - name: orgName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Organization name
+        - name: projName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Project name
+        - name: agentName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Name of the caller agent
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+            minimum: 1
+            maximum: 100
+          description: Maximum number of results to return
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+            minimum: 0
+          description: Number of results to skip
+      responses:
+        "200":
+          description: List of agent bindings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentBindingListResponse"
+        "404":
+          description: Agent not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /orgs/{orgName}/projects/{projName}/agents/{agentName}/agent-configs/{configId}:
+    get:
+      summary: Get an agent binding
+      operationId: getAgentBinding
+      parameters:
+        - name: orgName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Organization name
+        - name: projName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Project name
+        - name: agentName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Name of the caller agent
+        - name: configId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Agent binding UUID
+      responses:
+        "200":
+          description: Agent binding details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentBindingResponse"
+        "400":
+          description: Invalid binding ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Agent binding not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      summary: Update an agent binding
+      description: >-
+        Changes the binding's description, whether it is exposed as environment variables, and the variables'
+        names. The target cannot change. Exposure or name changes patch the caller's workload, which restarts it.
+      operationId: updateAgentBinding
+      parameters:
+        - name: orgName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Organization name
+        - name: projName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Project name
+        - name: agentName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Name of the caller agent
+        - name: configId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Agent binding UUID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAgentBindingRequest"
+      responses:
+        "200":
+          description: Agent binding updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentBindingResponse"
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Agent binding not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A build is in progress
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      summary: Delete an agent binding
+      description: Removes the binding and, when it was exposed, its environment variables from the caller.
+      operationId: deleteAgentBinding
+      parameters:
+        - name: orgName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Organization name
+        - name: projName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Project name
+        - name: agentName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Name of the caller agent
+        - name: configId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+          description: Agent binding UUID
+      responses:
+        "204":
+          description: Agent binding deleted
+        "400":
+          description: Invalid binding ID
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Agent binding not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs/{configId}/environments/{envName}/api-keys:
     parameters:
       - name: orgName
@@ -23854,6 +24160,167 @@ components:
           pattern: "^[A-Za-z_][A-Za-z0-9_]*$"
           description: Environment variable name. Must start with a letter or underscore and contain only letters, digits, and underscores.
           example: "OPENAI_API_KEY"
+
+    AgentBindingTarget:
+      type: object
+      required:
+        - projectName
+        - agentName
+      properties:
+        projectName:
+          type: string
+          minLength: 1
+          description: Project of the target agent; any project of the caller's organization
+          example: "specialists"
+        agentName:
+          type: string
+          minLength: 1
+          description: Name of the target A2A agent
+          example: "finance-tracker"
+
+    CreateAgentBindingRequest:
+      type: object
+      required:
+        - name
+        - target
+      properties:
+        name:
+          type: string
+          maxLength: 255
+          description: Name of the binding; the default environment variable names derive from it
+          example: "finance-tracker"
+        description:
+          type: string
+          description: Optional description of the binding
+        target:
+          $ref: "#/components/schemas/AgentBindingTarget"
+        exposeAsEnv:
+          type: boolean
+          default: false
+          description: Inject the target's endpoint (key url) and agent card URL (key cardurl) into the caller as environment variables
+        environmentVariables:
+          type: array
+          maxItems: 2
+          uniqueItems: true
+          description: Optional custom names for the url and cardurl variables. Defaults are <NAME>_URL and <NAME>_CARD_URL.
+          items:
+            $ref: "#/components/schemas/EnvironmentVariableConfig"
+
+    UpdateAgentBindingRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        description:
+          type: string
+          description: New description of the binding
+        exposeAsEnv:
+          type: boolean
+          description: Inject the target's addresses into the caller as environment variables
+        environmentVariables:
+          type: array
+          maxItems: 2
+          uniqueItems: true
+          description: New names for the url and cardurl variables; only for a binding exposed as environment variables
+          items:
+            $ref: "#/components/schemas/EnvironmentVariableConfig"
+
+    AgentBindingTargetResponse:
+      type: object
+      required:
+        - projectName
+        - agentName
+      properties:
+        projectName:
+          type: string
+        agentName:
+          type: string
+        displayName:
+          type: string
+
+    AgentBindingEnvironment:
+      type: object
+      required:
+        - name
+        - status
+      properties:
+        name:
+          type: string
+          description: Environment name
+        status:
+          type: string
+          enum: [resolved, targetNotDeployed, targetNotOAuth, targetNotProxied, targetMissing, targetReplaced, noGateway]
+          description: Whether the caller can call the target in this environment
+        url:
+          type: string
+          description: The target's A2A endpoint as the caller reaches it
+        cardUrl:
+          type: string
+          description: The target's agent card URL
+        reason:
+          type: string
+          description: Why the target cannot be called, when status is not resolved
+
+    AgentBindingResponse:
+      type: object
+      required:
+        - uuid
+        - name
+        - agentId
+        - projectName
+        - target
+        - exposeAsEnv
+        - environmentVariables
+        - environments
+        - createdAt
+        - updatedAt
+      properties:
+        uuid:
+          type: string
+          format: uuid
+        name:
+          type: string
+        description:
+          type: string
+        agentId:
+          type: string
+          description: Name of the caller agent
+        projectName:
+          type: string
+          description: Project of the caller agent
+        target:
+          $ref: "#/components/schemas/AgentBindingTargetResponse"
+        exposeAsEnv:
+          type: boolean
+        environmentVariables:
+          type: array
+          maxItems: 2
+          items:
+            $ref: "#/components/schemas/EnvironmentVariableConfig"
+        environments:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/AgentBindingEnvironment"
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    AgentBindingListResponse:
+      type: object
+      required:
+        - bindings
+        - pagination
+      properties:
+        bindings:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: "#/components/schemas/AgentBindingResponse"
+        pagination:
+          $ref: "#/components/schemas/PaginationInfo"
 
     AgentModelConfigListResponse:
       type: object

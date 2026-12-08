@@ -75,6 +75,32 @@ func RegisterAgentConfigRoutes(rr *middleware.RouteRegistrar, ctrl controllers.A
 		rbac.AgentDelete, growthanalytics.Track("amp.agent-development.bind-mcp-config", actionDims("deleted-mcp-config-binding"), ctrl.DeleteAgentMCPConfig),
 	)
 
+	// Agent bindings: agent-type configurations that let the agent call another A2A agent.
+	rr.HandleFuncWithValidationAndAuthz(
+		"POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/agent-configs",
+		rbac.AgentUpdate, growthanalytics.Track("amp.agent-development.bind-agent-config", actionDims("created-agent-config-binding"), ctrl.CreateAgentBinding),
+	)
+
+	rr.HandleFuncWithValidationAndAuthz(
+		"GET /orgs/{orgName}/projects/{projName}/agents/{agentName}/agent-configs",
+		rbac.AgentRead, ctrl.ListAgentBindings,
+	)
+
+	rr.HandleFuncWithValidationAndAuthz(
+		"GET /orgs/{orgName}/projects/{projName}/agents/{agentName}/agent-configs/{configId}",
+		rbac.AgentRead, ctrl.GetAgentBinding,
+	)
+
+	rr.HandleFuncWithValidationAndAuthz(
+		"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/agent-configs/{configId}",
+		rbac.AgentUpdate, growthanalytics.Track("amp.agent-development.bind-agent-config", actionDims("updated-agent-config-binding"), ctrl.UpdateAgentBinding),
+	)
+
+	rr.HandleFuncWithValidationAndAuthz(
+		"DELETE /orgs/{orgName}/projects/{projName}/agents/{agentName}/agent-configs/{configId}",
+		rbac.AgentDelete, growthanalytics.Track("amp.agent-development.bind-agent-config", actionDims("deleted-agent-config-binding"), ctrl.DeleteAgentBinding),
+	)
+
 	// Per-config MCP API keys (external agents): the key an agent uses to call its
 	// MCP server through the gateway, scoped to a configuration + environment.
 	rr.HandleFuncWithValidationAndAuthz(
