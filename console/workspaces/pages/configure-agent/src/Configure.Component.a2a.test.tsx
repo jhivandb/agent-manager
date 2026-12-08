@@ -32,8 +32,10 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useGetAgentBuilds: () => ({ data: undefined, isLoading: false }),
   useListAgentModelConfigs: () => emptyList,
   useListAgentMCPConfigs: () => emptyList,
+  useListAgentBindings: () => ({ data: { bindings: [] }, isLoading: false, error: null }),
   useDeleteAgentModelConfig: () => mutation,
   useDeleteAgentMCPConfig: () => mutation,
+  useDeleteAgentBinding: () => mutation,
 }));
 vi.mock("@agent-management-platform/shared-component", () => ({
   usePipelineEnvironmentsState: () => ({
@@ -51,6 +53,9 @@ vi.mock("./Configure/subComponents/AgentConfigTableSection", () => ({
 }));
 vi.mock("./Configure/subComponents/AddMCPToolConfigPanel", () => ({
   AddMCPToolConfigPanel: () => null,
+}));
+vi.mock("./Configure/subComponents/AddAgentConnectionPanel", () => ({
+  AddAgentConnectionPanel: () => null,
 }));
 vi.mock("./Configure/subComponents/A2AAgentCardPanel", () => ({
   A2AAgentCardPanel: ({ envId, external }: { envId: string; external: boolean }) => (

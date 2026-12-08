@@ -47,6 +47,7 @@ import {
   LazyViewLLMProviderComponent,
   LazyAddLLMProvidersOrg,
   LazyViewMCPServerComponent,
+  LazyViewAgentConnectionComponent,
   LazyGatewaysOrg,
   LazyShadowAgentDiscoveryOrg,
   LazyThunderInstancesOrg,
@@ -699,6 +700,24 @@ export function RootRouter() {
                   element={
                     <Suspense fallback={<LoadingFallback />}>
                       <LazyViewMCPServerComponent />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path={
+                    relativeRouteMap.children.org.children.projects.children
+                      .agents.children.configure.path +
+                    "/" +
+                    relativeRouteMap.children.org.children.projects.children
+                      .agents.children.configure.children.agentConnections.path +
+                    "/" +
+                    relativeRouteMap.children.org.children.projects.children
+                      .agents.children.configure.children.agentConnections
+                      .children.view.path
+                  }
+                  element={
+                    <Suspense fallback={<LoadingFallback />}>
+                      <LazyViewAgentConnectionComponent />
                     </Suspense>
                   }
                 />

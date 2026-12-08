@@ -467,6 +467,17 @@ export const rootRouteMap: AppRoute = {
                                                 },
                                             },
                                         },
+                                        agentConnections: {
+                                            path: 'agent-connections',
+                                            index: true,
+                                            children: {
+                                                view: {
+                                                    path: 'view/:configId',
+                                                    index: true,
+                                                    children: {},
+                                                },
+                                            },
+                                        },
                                     },
                                 },
                                 build: {

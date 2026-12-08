@@ -441,6 +441,17 @@ export const generatedRouteMap =  {
                           "children": {}
                         }
                       }
+                    },
+                    "agentConnections": {
+                      "path": "/organizations/:orgId/projects/:projectId/agents/:agentId/configure/agent-connections",
+                      "wildPath": "/organizations/:orgId/projects/:projectId/agents/:agentId/configure/agent-connections/*",
+                      "children": {
+                        "view": {
+                          "path": "/organizations/:orgId/projects/:projectId/agents/:agentId/configure/agent-connections/view/:configId",
+                          "wildPath": "/organizations/:orgId/projects/:projectId/agents/:agentId/configure/agent-connections/view/:configId/*",
+                          "children": {}
+                        }
+                      }
                     }
                   }
                 },

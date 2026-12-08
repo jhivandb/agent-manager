@@ -15,7 +15,7 @@
  * under the License.
  */
 
-import { useMemo, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 import {
   Box,
   Button,
@@ -44,11 +44,33 @@ import {
   EmptyStateContent,
 } from "./ConfigTableSection";
 
-const COLUMN_COUNT = 3;
+const BASE_COLUMN_COUNT = 3;
 const ROWS_PER_PAGE_OPTIONS = [10, 25, 50];
+// Stable default, so the search memo is not recomputed on every render.
+const NO_EXTRA_COLUMNS: never[] = [];
+
+/** The fields every listed config kind (LLM, MCP, agent connection) has. */
+export interface AgentConfigTableItem {
+  uuid: string;
+  name: string;
+  description?: string;
+  type?: string;
+  createdAt?: string;
+}
+
+/** A column a config kind shows between Name and Created. */
+export interface AgentConfigTableColumn<T extends AgentConfigTableItem> {
+  header: string;
+  width?: string;
+  render: (config: T) => ReactNode;
+  /** Text the search box matches for this column. */
+  searchText?: (config: T) => string;
+}
 
 /** Copy that distinguishes one agent-config listing (LLM, MCP, ...) from another. */
-export interface AgentConfigTableLabels {
+export interface AgentConfigTableLabels<
+  T extends AgentConfigTableItem = AgentConfigListItem,
+> {
   title: string;
   searchPlaceholder: string;
   addButtonLabel: string;
@@ -60,16 +82,18 @@ export interface AgentConfigTableLabels {
   searchEmptyDescription: string;
   removeTitle: string;
   removeTooltip: string;
-  removeConfirmation: (config: AgentConfigListItem) => string;
-  removeAriaLabel: (config: AgentConfigListItem) => string;
+  removeConfirmation: (config: T) => string;
+  removeAriaLabel: (config: T) => string;
 }
 
-interface AgentConfigTableSectionProps {
+interface AgentConfigTableSectionProps<T extends AgentConfigTableItem> {
   /** Configs of a single type, sliced from the page's one model-config call. */
-  configs: AgentConfigListItem[];
+  configs: T[];
   isLoading: boolean;
   error: unknown;
-  labels: AgentConfigTableLabels;
+  labels: AgentConfigTableLabels<T>;
+  /** Kind-specific columns, shown between Name and Created. */
+  extraColumns?: AgentConfigTableColumn<T>[];
   /** Absolute path to the "add" page for this config type. Ignored when `onAdd` is set. */
   addPath?: string;
   /**
@@ -99,14 +123,17 @@ interface AgentConfigTableSectionProps {
 
 /**
  * A searchable, paginated listing of an agent's model configs of a given type.
- * The LLM Configurations and MCP Servers tables are identical apart from their copy
- * and routes, so both render through this component.
+ * The LLM, tool and agent connection tables differ only in their copy, routes and
+ * kind-specific columns, so all three render through this component.
  */
-export function AgentConfigTableSection({
+export function AgentConfigTableSection<
+  T extends AgentConfigTableItem = AgentConfigListItem,
+>({
   configs,
   isLoading,
   error,
   labels,
+  extraColumns = NO_EXTRA_COLUMNS,
   addPath,
   onAdd,
   getViewPath,
@@ -115,7 +142,7 @@ export function AgentConfigTableSection({
   showTitle = true,
   addDisabled = false,
   addDisabledReason,
-}: AgentConfigTableSectionProps) {
+}: AgentConfigTableSectionProps<T>) {
   const { orgId, projectId, agentId } = useParams<{
     orgId: string;
     projectId: string;
@@ -134,13 +161,16 @@ export function AgentConfigTableSection({
   const filteredConfigs = useMemo(() => {
     if (!searchValue.trim()) return configs;
     const lower = searchValue.toLowerCase();
-    return configs.filter(
-      (c) =>
-        c.name.toLowerCase().includes(lower) ||
-        (c.description ?? "").toLowerCase().includes(lower) ||
-        c.type.toLowerCase().includes(lower),
+    return configs.filter((c) =>
+      [
+        c.name,
+        c.description,
+        c.type,
+        ...extraColumns.map((column) => column.searchText?.(c)),
+      ].some((text) => (text ?? "").toLowerCase().includes(lower)),
     );
-  }, [configs, searchValue]);
+  }, [configs, searchValue, extraColumns]);
+  const columnCount = BASE_COLUMN_COUNT + extraColumns.length;
 
   const totalCount = filteredConfigs.length;
 
@@ -163,7 +193,7 @@ export function AgentConfigTableSection({
     setPage(0);
   };
 
-  const handleDelete = (config: AgentConfigListItem) => {
+  const handleDelete = (config: T) => {
     addConfirmation({
       analytics: { entity: "agent-config", action: "remove" },
       title: labels.removeTitle,
@@ -224,7 +254,14 @@ export function AgentConfigTableSection({
   const tableHeader = (
     <ListingTable.Head>
       <ListingTable.Row>
-        <ListingTable.Cell width="70%">Name</ListingTable.Cell>
+        <ListingTable.Cell width={extraColumns.length > 0 ? undefined : "70%"}>
+          Name
+        </ListingTable.Cell>
+        {extraColumns.map((column) => (
+          <ListingTable.Cell key={column.header} width={column.width}>
+            {column.header}
+          </ListingTable.Cell>
+        ))}
         <ListingTable.Cell width="20%">Created</ListingTable.Cell>
         <ListingTable.Cell width="10%" align="right">
           Actions
@@ -251,7 +288,7 @@ export function AgentConfigTableSection({
     if (error) {
       return (
         <ConfigTableEmptyState
-          colSpan={COLUMN_COUNT}
+          colSpan={columnCount}
           illustration={
             <Box component="span" sx={{ color: "error.main" }}>
               <AlertTriangle size={64} />
@@ -266,7 +303,7 @@ export function AgentConfigTableSection({
     }
     return (
       <ConfigTableEmptyState
-        colSpan={COLUMN_COUNT}
+        colSpan={columnCount}
         illustration={<ServerCog size={64} />}
         title={labels.searchEmptyTitle}
         description={labels.searchEmptyDescription}
@@ -313,6 +350,11 @@ export function AgentConfigTableSection({
           <ListingTable.Cell>
             <Typography variant="body2">{config.name}</Typography>
           </ListingTable.Cell>
+          {extraColumns.map((column) => (
+            <ListingTable.Cell key={column.header}>
+              {column.render(config)}
+            </ListingTable.Cell>
+          ))}
           <ListingTable.Cell>
             {config.createdAt
               ? formatRelativeTime(config.createdAt)

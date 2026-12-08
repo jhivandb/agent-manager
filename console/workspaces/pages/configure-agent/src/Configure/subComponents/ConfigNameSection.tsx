@@ -26,6 +26,8 @@ interface ConfigNameSectionProps {
   /** Explains where the auto-generated name comes from and that it's editable. */
   description: string;
   placeholder?: string;
+  /** Validation message shown under the field. */
+  error?: string;
 }
 
 /**
@@ -37,6 +39,7 @@ export function ConfigNameSection({
   onChange,
   description,
   placeholder,
+  error,
 }: ConfigNameSectionProps) {
   return (
     <Stack spacing={2}>
@@ -53,6 +56,8 @@ export function ConfigNameSection({
             value={value}
             onChange={(e) => onChange(e.target.value)}
             placeholder={placeholder}
+            error={!!error}
+            helperText={error}
           />
         </Grid>
       </Grid>

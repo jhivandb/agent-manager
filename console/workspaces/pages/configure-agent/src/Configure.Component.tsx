@@ -17,17 +17,19 @@
 
 import React, { useMemo, useState } from "react";
 import { generatePath, useParams, useSearchParams } from "react-router-dom";
-import { Box, Card, Divider, Tab, Tabs } from "@wso2/oxygen-ui";
+import { Box, Card, Divider, Tab, Tabs, Typography } from "@wso2/oxygen-ui";
 import { isExternalAgent, PageLayout, servesA2A } from "@agent-management-platform/views";
 import {
   BUILD_IN_PROGRESS_REASON,
   useHasBuildInProgress,
 } from "./utils/buildInProgress";
 import {
+  useDeleteAgentBinding,
   useDeleteAgentMCPConfig,
   useDeleteAgentModelConfig,
   useGetAgent,
   useGetAllAgentBuilds,
+  useListAgentBindings,
   useListAgentMCPConfigs,
   useListAgentModelConfigs,
   ConsoleAction,
@@ -35,13 +37,16 @@ import {
 } from "@agent-management-platform/api-client";
 import {
   absoluteRouteMap,
+  type AgentBindingResponse,
   type BuildResponse,
 } from "@agent-management-platform/types";
 import {
   AgentConfigTableSection,
+  type AgentConfigTableColumn,
   type AgentConfigTableLabels,
 } from "./Configure/subComponents/AgentConfigTableSection";
 import { AddMCPToolConfigPanel } from "./Configure/subComponents/AddMCPToolConfigPanel";
+import { AddAgentConnectionPanel } from "./Configure/subComponents/AddAgentConnectionPanel";
 import { A2AConfigureTab } from "./Configure/subComponents/A2AConfigureTab";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
@@ -90,6 +95,48 @@ const mcpLabels: AgentConfigTableLabels = {
   removeAriaLabel: (config) => `Remove ${config.name}`,
 };
 
+const agentConnectionLabels: AgentConfigTableLabels<AgentBindingResponse> = {
+  title: "Agent Connections",
+  searchPlaceholder: "Search by name or target agent",
+  addButtonLabel: "Add agent connection",
+  emptyTitle: "No agent connections added yet",
+  emptyDescription:
+    "Connect this agent to other A2A agents in your organization so it can call them.",
+  errorTitle: "Failed to load agent connections",
+  errorFallback: "Failed to load agent connections. Please try again.",
+  searchEmptyTitle: "No agent connections match your search criteria",
+  searchEmptyDescription: "Try adjusting your search keywords.",
+  removeTitle: "Remove Agent Connection",
+  removeTooltip: "Remove agent connection",
+  removeConfirmation: (binding) =>
+    `This will remove the connection "${binding.name}" from this agent. The target agent is not affected. If the connection is exposed as environment variables, they are removed from this agent.`,
+  removeAriaLabel: (binding) => `Remove ${binding.name}`,
+};
+
+const agentConnectionColumns: AgentConfigTableColumn<AgentBindingResponse>[] = [
+  {
+    header: "Target agent",
+    width: "35%",
+    render: (binding) => (
+      <>
+        <Typography variant="body2">
+          {binding.target.displayName || binding.target.agentName}
+        </Typography>
+        <Typography variant="caption" color="text.secondary" component="div">
+          {binding.target.projectName}
+        </Typography>
+      </>
+    ),
+    searchText: (binding) =>
+      [binding.target.displayName, binding.target.agentName, binding.target.projectName].join(" "),
+  },
+  {
+    header: "Environment variables",
+    width: "20%",
+    render: (binding) => (binding.exposeAsEnv ? "Yes" : "No"),
+  },
+];
+
 // A build only yields a runnable image in these two states; the API reports
 // success under both names.
 const isBuildComplete = (build: BuildResponse) =>
@@ -133,6 +180,7 @@ export const ConfigureComponent: React.FC = () => {
   };
 
   const [isAddingMcp, setIsAddingMcp] = useState(false);
+  const [isAddingAgentConnection, setIsAddingAgentConnection] = useState(false);
   const { canWrite } = useResourceAccess("agent");
   const { orgId, projectId, agentId } = useParams<{
     orgId: string;
@@ -155,6 +203,15 @@ export const ConfigureComponent: React.FC = () => {
   } = useListAgentMCPConfigs(
     { orgName: orgId, projName: projectId, agentName: agentId },
     { limit: 1000, offset: 0 },
+  );
+  // The service caps a page of bindings at 100.
+  const {
+    data: bindingData,
+    isLoading: isLoadingBindings,
+    error: bindingError,
+  } = useListAgentBindings(
+    { orgName: orgId, projName: projectId, agentName: agentId },
+    { limit: 100, offset: 0 },
   );
   // Adding a configuration is pointless until the agent has an image to run it
   // against, so the Add buttons stay closed until at least one build has
@@ -220,9 +277,12 @@ export const ConfigureComponent: React.FC = () => {
     useDeleteAgentModelConfig();
   const { mutate: deleteMCPConfig, isPending: isRemovingMCP } =
     useDeleteAgentMCPConfig();
+  const { mutate: deleteBinding, isPending: isRemovingBinding } =
+    useDeleteAgentBinding();
 
   const llmConfigs = useMemo(() => llmData?.configs ?? [], [llmData]);
   const mcpConfigs = useMemo(() => mcpData?.configs ?? [], [mcpData]);
+  const bindings = useMemo(() => bindingData?.bindings ?? [], [bindingData]);
 
   const hasParams = Boolean(orgId && projectId && agentId);
   const deleteParams = {
@@ -256,6 +316,15 @@ export const ConfigureComponent: React.FC = () => {
           proxyId: encodeURIComponent(configId),
         })
       : "#";
+  const getAgentConnectionViewPath = (configId: string) =>
+    hasParams
+      ? generatePath(configureRoutes.agentConnections.children.view.path, {
+          orgId,
+          projectId,
+          agentId,
+          configId: encodeURIComponent(configId),
+        })
+      : "#";
 
   return (
     <PageLayout title="Configure Agent" disableIcon>
@@ -268,6 +337,7 @@ export const ConfigureComponent: React.FC = () => {
         >
           <Tab value="llm" label={llmLabels.title} />
           <Tab value="tools" label={mcpLabels.title} />
+          <Tab value="agents" label={agentConnectionLabels.title} />
           {isA2AAgent && <Tab value="a2a" label="A2A" />}
         </Tabs>
         <Divider />
@@ -320,6 +390,37 @@ export const ConfigureComponent: React.FC = () => {
               projectId={projectId}
               agentId={agentId}
               onClose={() => setIsAddingMcp(false)}
+            />
+          )}
+        </TabPanel>
+
+        <TabPanel value={tabKey} index="agents">
+          <AgentConfigTableSection
+            configs={bindings}
+            isLoading={isLoadingBindings}
+            error={bindingError}
+            labels={agentConnectionLabels}
+            extraColumns={agentConnectionColumns}
+            onAdd={() => setIsAddingAgentConnection(true)}
+            getViewPath={getAgentConnectionViewPath}
+            isRemoving={isRemovingBinding}
+            showTitle={false}
+            addDisabled={addDisabled}
+            addDisabledReason={addDisabledReason}
+            onRemove={(configId) =>
+              deleteBinding({
+                ...deleteParams,
+                configId,
+              })
+            }
+          />
+          {canWrite && (
+            <AddAgentConnectionPanel
+              open={isAddingAgentConnection}
+              orgId={orgId}
+              projectId={projectId}
+              agentId={agentId}
+              onClose={() => setIsAddingAgentConnection(false)}
             />
           )}
         </TabPanel>

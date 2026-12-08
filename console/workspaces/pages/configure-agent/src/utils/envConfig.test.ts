@@ -26,6 +26,7 @@ vi.mock("@agent-management-platform/shared-component", () => ({
 import {
   ENV_VAR_KEYS,
   LLM_ENV_VAR_KEYS,
+  generateAgentBindingEnvVarNames,
   generateEnvVarNames,
   generateLLMEnvVarNames,
 } from "./envConfig";
@@ -58,5 +59,14 @@ describe("envConfig", () => {
       apikey: "API_KEY",
       provider: "PROVIDER",
     });
+  });
+
+  it("names an agent connection's variables the way the service does", () => {
+    expect(generateAgentBindingEnvVarNames("finance-tracker")).toEqual({
+      url: "FINANCE_TRACKER_URL",
+      cardurl: "FINANCE_TRACKER_CARD_URL",
+    });
+    expect(generateAgentBindingEnvVarNames("2nd agent").url).toBe("_2ND_AGENT_URL");
+    expect(generateAgentBindingEnvVarNames("a\u{1F600}b").url).toBe("A_B_URL");
   });
 });

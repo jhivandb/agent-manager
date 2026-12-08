@@ -101,6 +101,11 @@ export const LazyViewMCPServerComponent = lazy(() =>
     default: m.ViewMCPServerComponent as ComponentType,
   }))
 );
+export const LazyViewAgentConnectionComponent = lazy(() =>
+  import("@agent-management-platform/configure-agent").then((m) => ({
+    default: m.ViewAgentConnectionComponent as ComponentType,
+  }))
+);
 
 // Deploy
 export const LazyDeploymentComponent = lazy(() =>

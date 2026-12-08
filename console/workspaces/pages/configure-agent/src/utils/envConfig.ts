@@ -16,6 +16,7 @@
  */
 
 import type { EnvVarKey } from "@agent-management-platform/shared-component";
+import type { AgentBindingEnvVarKey } from "@agent-management-platform/types";
 
 // The key list itself now lives in shared-component alongside resolveMCPEnvVarSpec,
 // which decides which of these keys a given endpoint's security actually needs.
@@ -25,8 +26,10 @@ export {
   type EnvVarKey,
 } from "@agent-management-platform/shared-component";
 
+// Mirrors envVarPrefix in agent_configuration_service.go, which maps each rune, so
+// the "u" flag makes a character outside the BMP one underscore, not two.
 function sanitizeEnvVarPrefix(prefix: string): string {
-  let sanitized = prefix.replace(/[^A-Za-z0-9_]/g, "_").toUpperCase();
+  let sanitized = prefix.replace(/[^A-Za-z0-9_]/gu, "_").toUpperCase();
   if (sanitized.length > 0 && sanitized[0] >= "0" && sanitized[0] <= "9") {
     sanitized = "_" + sanitized;
   }
@@ -54,6 +57,19 @@ export function generateLLMEnvVarNames(
   return {
     ...generateEnvVarNames(prefix),
     provider: sanitized ? `${sanitized}_PROVIDER` : "PROVIDER",
+  };
+}
+
+export type AgentBindingEnvVarNames = Record<AgentBindingEnvVarKey, string>;
+
+/** Default names of an agent connection's two variables, as the service derives them. */
+export function generateAgentBindingEnvVarNames(
+  bindingName: string,
+): AgentBindingEnvVarNames {
+  const sanitized = sanitizeEnvVarPrefix(bindingName);
+  return {
+    url: sanitized ? `${sanitized}_URL` : "URL",
+    cardurl: sanitized ? `${sanitized}_CARD_URL` : "CARD_URL",
   };
 }
 
