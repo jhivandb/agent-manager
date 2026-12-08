@@ -18,6 +18,7 @@
 
 export * from './agent-model-configs';
 export * from './agent-mcp-configs';
+export * from './agent-bindings';
 export * from './agent-api-keys';
 export * from './agent-card';
 export * from './a2a-proxy';
