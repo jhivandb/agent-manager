@@ -3026,12 +3026,8 @@ func (s *agentConfigurationService) updateMCPConfigEnvironmentVariableNames(
 			return nil
 		}
 
-		for _, template := range newTemplates {
-			for _, v := range agentVars {
-				if v.ConfigUUID != config.UUID && v.VariableName == template.Name {
-					return fmt.Errorf("%w: environment variable name %q belongs to another configuration", utils.ErrInvalidInput, template.Name)
-				}
-			}
+		if err := rejectEnvVarNameClashes(agentVars, config.UUID, newTemplates); err != nil {
+			return err
 		}
 
 		originalVars = vars
@@ -5343,59 +5339,74 @@ func persistedLLMEnvVarKeys(names map[string]string) []string {
 // buildEnvironmentVariablesForKeys is buildEnvironmentVariables restricted to the given keys:
 // only those are generated, and only their names are checked for duplicates.
 func (s *agentConfigurationService) buildEnvironmentVariablesForKeys(configName string, overrides []models.EnvironmentVariableConfig, keyOrder []string) ([]EnvConfigTemplate, error) {
-	// Sanitize: Replace any character not in A-Za-z0-9_ with '_'
+	prefix := envVarPrefix(configName)
+	knownKeys := map[string]envVarKey{
+		"url":    {isSecret: false, autoName: fmt.Sprintf("%s_URL", prefix)},
+		"apikey": {isSecret: true, autoName: fmt.Sprintf("%s_API_KEY", prefix)},
+		// The LLM provider's template handle (openai, anthropic, ...). Plain value, never a secret.
+		"provider": {isSecret: false, autoName: fmt.Sprintf("%s_PROVIDER", prefix)},
+	}
+	// With no explicit provider name, follow the prefix of the URL / API key names (see
+	// siblingProviderVarName) instead of the current config name.
+	followSiblingProviderName := func(known map[string]envVarKey, overrideMap map[string]string) {
+		if _, ok := overrideMap["provider"]; ok {
+			return
+		}
+		if name, ok := siblingProviderVarName(overrideMap["url"], overrideMap["apikey"]); ok {
+			known["provider"] = envVarKey{isSecret: false, autoName: name}
+		}
+	}
+	return envVarTemplatesFromKeys(knownKeys, llmEnvVarKeyOrder, overrides, keyOrder, followSiblingProviderName)
+}
+
+// envVarPrefix turns a configuration name into the prefix of its default variable names:
+// every character outside A-Za-z0-9_ becomes '_', the result is upper-cased, and a leading
+// digit gets a '_' in front.
+func envVarPrefix(configName string) string {
 	prefix := strings.Map(func(r rune) rune {
 		if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' {
 			return r
 		}
 		return '_'
 	}, configName)
-
-	// Convert to uppercase
 	prefix = strings.ToUpper(prefix)
-
-	// If prefix starts with a digit, prepend underscore
 	if len(prefix) > 0 && prefix[0] >= '0' && prefix[0] <= '9' {
 		prefix = "_" + prefix
 	}
+	return prefix
+}
 
-	// Known keys with their secrets flag and auto-generated name
-	type keyMeta struct {
-		isSecret bool
-		autoName string
-	}
-	knownKeys := map[string]keyMeta{
-		"url":    {isSecret: false, autoName: fmt.Sprintf("%s_URL", prefix)},
-		"apikey": {isSecret: true, autoName: fmt.Sprintf("%s_API_KEY", prefix)},
-		// The LLM provider's template handle (openai, anthropic, ...). Plain value, never a secret.
-		"provider": {isSecret: false, autoName: fmt.Sprintf("%s_PROVIDER", prefix)},
-	}
+// envVarKey is one variable a configuration type can inject: whether its value is a secret,
+// and the name it gets when the user does not choose one.
+type envVarKey struct {
+	isSecret bool
+	autoName string
+}
 
-	// Build override map from user input; reject unknown keys
+// envVarTemplatesFromKeys applies the user's name overrides to a configuration type's known
+// keys and returns one template per key in keyOrder. validKeys is the type's full key list, in
+// the order the unknown-key error names them. adjust, when set, sees the overrides before the
+// names are chosen and may change the known keys' default names.
+func envVarTemplatesFromKeys(
+	knownKeys map[string]envVarKey, validKeys []string, overrides []models.EnvironmentVariableConfig, keyOrder []string,
+	adjust func(known map[string]envVarKey, overrideMap map[string]string),
+) ([]EnvConfigTemplate, error) {
 	overrideMap := make(map[string]string)
-	seen := make(map[string]bool)
 	for _, ov := range overrides {
 		if _, known := knownKeys[ov.Key]; !known {
-			return nil, fmt.Errorf("unknown environment variable key %q: must be one of url, apikey, provider", ov.Key)
+			return nil, fmt.Errorf("unknown environment variable key %q: must be one of %s", ov.Key, strings.Join(validKeys, ", "))
 		}
-		if seen[ov.Key] {
+		if _, seen := overrideMap[ov.Key]; seen {
 			return nil, fmt.Errorf("duplicate environment variable key %q", ov.Key)
 		}
-		seen[ov.Key] = true
 		overrideMap[ov.Key] = ov.Name
 	}
-
-	// With no explicit provider name, follow the prefix of the URL / API key names (see
-	// siblingProviderVarName) instead of the current config name.
-	if _, ok := overrideMap["provider"]; !ok {
-		if name, ok := siblingProviderVarName(overrideMap["url"], overrideMap["apikey"]); ok {
-			knownKeys["provider"] = keyMeta{isSecret: false, autoName: name}
-		}
+	if adjust != nil {
+		adjust(knownKeys, overrideMap)
 	}
 
-	// Determine final name for each key (override wins, then auto-generate).
 	// Iterate in a fixed order so the returned slice is deterministic.
-	envConfigTemplates := make([]EnvConfigTemplate, 0, len(keyOrder))
+	templates := make([]EnvConfigTemplate, 0, len(keyOrder))
 	usedNames := make(map[string]string) // name -> key, for duplicate detection
 	for _, key := range keyOrder {
 		meta := knownKeys[key]
@@ -5410,16 +5421,9 @@ func (s *agentConfigurationService) buildEnvironmentVariablesForKeys(configName 
 			return nil, fmt.Errorf("duplicate environment variable name %q for keys %q and %q", name, conflictKey, key)
 		}
 		usedNames[name] = key
-		envConfigTemplates = append(envConfigTemplates, EnvConfigTemplate{
-			Key:             key,
-			Name:            name,
-			IsSecret:        meta.isSecret,
-			Value:           "",
-			SecretReference: "",
-		})
+		templates = append(templates, EnvConfigTemplate{Key: key, Name: name, IsSecret: meta.isSecret})
 	}
-
-	return envConfigTemplates, nil
+	return templates, nil
 }
 
 // buildMCPMappingEnvironmentVariables produces the URL and API key env var templates for an MCP mapping.
