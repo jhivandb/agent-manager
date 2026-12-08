@@ -25,6 +25,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -167,8 +168,31 @@ func (s *agentConfigurationService) resolveAgentBindingEnv(
 	if binding.Target == nil {
 		return agentBindingResolution{}, fmt.Errorf("agent binding %s has no target", binding.UUID)
 	}
-	target := *binding.Target
+	target, err := s.readAgentBindingTarget(ctx, ouID, *binding.Target)
+	if err != nil {
+		return agentBindingResolution{}, err
+	}
+	return s.resolveAgentBindingEnvFor(ctx, ouID, target, envName, envUUID, policy)
+}
 
+// boundTarget is a binding's target read once, for resolving it in several environments.
+type boundTarget struct {
+	ref    models.AgentConfigTarget
+	agent  *models.AgentResponse
+	status agentBindingStatus
+}
+
+func (s *agentConfigurationService) readAgentBindingTarget(ctx context.Context, ouID string, ref models.AgentConfigTarget) (boundTarget, error) {
+	agent, status, err := s.resolveAgentBindingTarget(ctx, ouID, ref)
+	if err != nil {
+		return boundTarget{}, err
+	}
+	return boundTarget{ref: ref, agent: agent, status: status}, nil
+}
+
+func (s *agentConfigurationService) resolveAgentBindingEnvFor(
+	ctx context.Context, ouID string, target boundTarget, envName string, envUUID uuid.UUID, policy placementPolicy,
+) (agentBindingResolution, error) {
 	gateway, err := findIngressGateway(s.gatewayRepo, ouID, envUUID)
 	if err != nil {
 		return agentBindingResolution{}, err
@@ -176,7 +200,7 @@ func (s *agentConfigurationService) resolveAgentBindingEnv(
 	if gateway == nil {
 		return agentBindingResolution{Status: agentBindingNoGateway, Reason: fmt.Sprintf("no gateway is mapped to %s", envName)}, nil
 	}
-	url, err := agentBindingURL(gateway, target.TargetAgentName, policy)
+	url, err := agentBindingURL(gateway, target.ref.TargetAgentName, policy)
 	if errors.Is(err, errGatewayRuntimeURLUnregistered) {
 		return agentBindingResolution{Status: agentBindingNoGateway, Reason: err.Error()}, nil
 	}
@@ -184,17 +208,12 @@ func (s *agentConfigurationService) resolveAgentBindingEnv(
 		return agentBindingResolution{}, err
 	}
 	res := agentBindingResolution{URL: url, CardURL: url + a2aAgentCardPath}
-
-	agent, status, err := s.resolveAgentBindingTarget(ctx, ouID, target)
-	if err != nil {
-		return agentBindingResolution{}, err
-	}
-	if status != agentBindingResolved {
-		res.Status = status
-		res.Reason = targetStatusReason(status, target)
+	if target.status != agentBindingResolved {
+		res.Status = target.status
+		res.Reason = targetStatusReason(target.status, target.ref)
 		return res, nil
 	}
-	res.Status, res.Reason = s.checkAgentBindingTargetSecurity(ctx, ouID, agent, envName, envUUID)
+	res.Status, res.Reason = s.checkAgentBindingTargetSecurity(ctx, ouID, target.agent, envName, envUUID)
 	return res, nil
 }
 
@@ -420,14 +439,20 @@ func (s *agentConfigurationService) injectAgentBindingEnvVars(
 	ctx context.Context, ouID string, config *models.AgentConfiguration, envs []*models.EnvironmentResponse, firstEnvName string,
 	templates []EnvConfigTemplate,
 ) {
+	target, err := s.readAgentBindingTarget(ctx, ouID, *config.Target)
+	if err != nil {
+		s.logger.Warn("failed to read agent binding target for env var injection; injecting empty values", "error", err)
+	}
 	for _, env := range envs {
 		envUUID, err := uuid.Parse(env.UUID)
 		if err != nil {
 			continue
 		}
-		res, err := s.resolveAgentBindingEnv(ctx, ouID, config, env.Name, envUUID, platformAgentPolicy)
-		if err != nil {
-			s.logger.Warn("failed to resolve agent binding for env var injection", "environment", env.Name, "error", err)
+		var res agentBindingResolution
+		if target.ref.TargetAgentName != "" {
+			if res, err = s.resolveAgentBindingEnvFor(ctx, ouID, target, env.Name, envUUID, platformAgentPolicy); err != nil {
+				s.logger.Warn("failed to resolve agent binding for env var injection", "environment", env.Name, "error", err)
+			}
 		}
 		vars := agentBindingEnvVars(templates, res)
 		if err := s.ocClient.UpdateReleaseBindingEnvVars(ctx, ouID, config.ProjectName, config.AgentID, env.Name, vars); err != nil {
@@ -464,15 +489,19 @@ func (s *agentConfigurationService) buildAgentBindingResponse(
 		CreatedAt:            config.CreatedAt,
 		UpdatedAt:            config.UpdatedAt,
 	}
-	if target, status, err := s.resolveAgentBindingTarget(ctx, config.OUID, *config.Target); err == nil && status == agentBindingResolved {
-		resp.Target.DisplayName = target.DisplayName
+	target, err := s.readAgentBindingTarget(ctx, config.OUID, *config.Target)
+	if err != nil {
+		return nil, err
+	}
+	if target.agent != nil {
+		resp.Target.DisplayName = target.agent.DisplayName
 	}
 	for _, env := range envs {
 		envUUID, err := uuid.Parse(env.UUID)
 		if err != nil {
 			return nil, fmt.Errorf("invalid environment id %q: %w", env.Name, err)
 		}
-		res, err := s.resolveAgentBindingEnv(ctx, config.OUID, config, env.Name, envUUID, policy)
+		res, err := s.resolveAgentBindingEnvFor(ctx, config.OUID, target, env.Name, envUUID, policy)
 		if err != nil {
 			return nil, err
 		}
@@ -499,4 +528,333 @@ func agentBindingVarNames(rows []models.AgentEnvConfigVariable) []models.Environ
 		}
 	}
 	return names
+}
+
+// agentBindingOf loads a binding of the caller, refusing any other configuration type or agent
+// with ErrAgentConfigNotFound.
+func (s *agentConfigurationService) agentBindingOf(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string) (*models.AgentConfiguration, error) {
+	config, err := s.agentConfigRepo.GetByUUID(ctx, configUUID, ouID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, utils.ErrAgentConfigNotFound
+		}
+		return nil, fmt.Errorf("failed to get configuration: %w", err)
+	}
+	if config.ProjectName != projectName || config.AgentID != agentName || config.TypeID != models.AgentConfigTypeIDAgent || config.Target == nil {
+		return nil, utils.ErrAgentConfigNotFound
+	}
+	return config, nil
+}
+
+// callerPolicy is the caller's placement policy, read from OpenChoreo.
+func (s *agentConfigurationService) callerPolicy(ctx context.Context, ouID, projectName, agentName string) (*models.AgentResponse, placementPolicy, error) {
+	caller, err := s.ocClient.GetComponent(ctx, ouID, projectName, agentName)
+	if err != nil {
+		if errors.Is(err, utils.ErrAgentNotFound) {
+			return nil, placementPolicy{}, utils.ErrAgentNotFound
+		}
+		return nil, placementPolicy{}, fmt.Errorf("failed to validate agent: %w", err)
+	}
+	return caller, placementPolicyFor(caller), nil
+}
+
+// GetAgentBinding returns one binding of the caller.
+func (s *agentConfigurationService) GetAgentBinding(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string) (*models.AgentBindingResponse, error) {
+	config, err := s.agentBindingOf(ctx, configUUID, ouID, projectName, agentName)
+	if err != nil {
+		return nil, err
+	}
+	_, policy, err := s.callerPolicy(ctx, ouID, projectName, agentName)
+	if err != nil {
+		return nil, err
+	}
+	envs, _, err := s.callerPipelineEnvs(ctx, ouID, projectName)
+	if err != nil {
+		return nil, err
+	}
+	return s.buildAgentBindingResponse(ctx, config, envs, policy)
+}
+
+// ListAgentBindings returns a page of the caller's bindings, oldest first.
+func (s *agentConfigurationService) ListAgentBindings(ctx context.Context, ouID, projectName, agentName string, limit, offset int) (*models.AgentBindingListResponse, error) {
+	_, policy, err := s.callerPolicy(ctx, ouID, projectName, agentName)
+	if err != nil {
+		return nil, err
+	}
+	bindings, err := s.agentConfigRepo.ListAgentBindingsByAgent(ctx, ouID, projectName, agentName)
+	if err != nil {
+		return nil, err
+	}
+	resp := &models.AgentBindingListResponse{
+		Bindings:   []models.AgentBindingResponse{},
+		Pagination: models.PaginationInfo{Count: len(bindings), Limit: limit, Offset: offset},
+	}
+	if offset >= len(bindings) {
+		return resp, nil
+	}
+	page := bindings[offset:min(offset+limit, len(bindings))]
+	envs, _, err := s.callerPipelineEnvs(ctx, ouID, projectName)
+	if err != nil {
+		return nil, err
+	}
+	for i := range page {
+		item, err := s.buildAgentBindingResponse(ctx, &page[i], envs, policy)
+		if err != nil {
+			return nil, err
+		}
+		resp.Bindings = append(resp.Bindings, *item)
+	}
+	return resp, nil
+}
+
+// UpdateAgentBinding changes a binding's description, whether it is exposed as environment
+// variables, and the variables' names. Switching exposure or renaming a variable patches the
+// caller's workload, which restarts it; a description change does not.
+func (s *agentConfigurationService) UpdateAgentBinding(
+	ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string, req models.UpdateAgentBindingRequest,
+) (*models.AgentBindingResponse, error) {
+	config, err := s.agentBindingOf(ctx, configUUID, ouID, projectName, agentName)
+	if err != nil {
+		return nil, err
+	}
+	caller, policy, err := s.callerPolicy(ctx, ouID, projectName, agentName)
+	if err != nil {
+		return nil, err
+	}
+	wasExposed := config.Target.ExposeAsEnv
+	expose := wasExposed
+	if req.ExposeAsEnv != nil {
+		expose = *req.ExposeAsEnv
+	}
+	if !expose && len(req.EnvironmentVariables) > 0 {
+		return nil, fmt.Errorf("%w: environment variable names apply only to a binding exposed as environment variables", utils.ErrInvalidInput)
+	}
+	touchesWorkload := expose != wasExposed || len(req.EnvironmentVariables) > 0
+	if touchesWorkload {
+		if err := s.rejectIfBuildInProgress(ctx, ouID, projectName, agentName, caller.KindName); err != nil {
+			return nil, err
+		}
+	}
+
+	oldNames := agentBindingVarNames(config.EnvVariables)
+	var templates []EnvConfigTemplate
+	if expose {
+		if templates, err = s.buildAgentBindingEnvironmentVariables(config.Name, mergeVarNames(oldNames, req.EnvironmentVariables)); err != nil {
+			return nil, errors.Join(utils.ErrInvalidInput, err)
+		}
+	}
+	renamed := renamedVars(oldNames, templates)
+
+	envs, firstEnvName, err := s.callerPipelineEnvs(ctx, ouID, projectName)
+	if err != nil {
+		return nil, err
+	}
+	if req.Description != nil {
+		config.Description = *req.Description
+	}
+
+	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if expose && (!wasExposed || len(renamed) > 0) {
+			agentVars, err := s.envVariableRepo.LockAndListByAgent(ctx, tx, ouID, projectName, agentName)
+			if err != nil {
+				return fmt.Errorf("failed to lock agent variable names: %w", err)
+			}
+			if err := rejectEnvVarNameClashes(agentVars, config.UUID, templates); err != nil {
+				return err
+			}
+		}
+		switch {
+		case expose && !wasExposed:
+			config.EnvVariables = agentBindingVarRows(config.UUID, envs, templates)
+			if err := s.envVariableRepo.CreateBatch(ctx, tx, config.EnvVariables); err != nil {
+				return err
+			}
+		case !expose && wasExposed:
+			if err := s.envVariableRepo.DeleteByConfig(ctx, tx, config.UUID); err != nil {
+				return err
+			}
+		case expose && len(renamed) > 0:
+			keyNameMap := make(map[string]string, len(renamed))
+			for _, r := range renamed {
+				keyNameMap[r.Key] = r.Name
+			}
+			if err := s.envVariableRepo.UpdateVariableNames(ctx, tx, config.UUID, keyNameMap); err != nil {
+				return err
+			}
+		}
+		if expose != wasExposed {
+			if err := s.agentConfigRepo.SetAgentTargetExposeAsEnv(ctx, tx, config.UUID, expose); err != nil {
+				return err
+			}
+		}
+		if req.Description != nil {
+			return s.agentConfigRepo.Update(ctx, tx, configRowOnly(config))
+		}
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("failed to update agent binding: %w", err)
+	}
+
+	if !policy.external() {
+		switch {
+		case !expose && wasExposed:
+			s.removeAgentBindingEnvVars(ctx, ouID, config, envs, uniqueVariableNames(config.EnvVariables))
+		case expose && !wasExposed:
+			s.injectAgentBindingEnvVars(ctx, ouID, config, envs, firstEnvName, templates)
+		case expose && len(renamed) > 0:
+			oldByKey := make(map[string]string, len(oldNames))
+			for _, n := range oldNames {
+				oldByKey[n.Key] = n.Name
+			}
+			stale := make([]string, 0, len(renamed))
+			for _, r := range renamed {
+				stale = append(stale, oldByKey[r.Key])
+			}
+			s.removeAgentBindingEnvVars(ctx, ouID, config, envs, stale)
+			s.injectAgentBindingEnvVars(ctx, ouID, config, envs, firstEnvName, templates)
+		}
+	}
+
+	config.Target.ExposeAsEnv = expose
+	switch {
+	case !expose:
+		config.EnvVariables = nil
+	case len(renamed) > 0 || !wasExposed:
+		config.EnvVariables = agentBindingVarRows(config.UUID, envs, templates)
+	}
+	s.recordAgentBindingUpdate(ctx, config, ouID, projectName, agentName, req)
+	return s.buildAgentBindingResponse(ctx, config, envs, policy)
+}
+
+// configRowOnly is the configuration without its associations, so saving it writes the
+// agent_configurations row alone.
+func configRowOnly(config *models.AgentConfiguration) *models.AgentConfiguration {
+	row := *config
+	row.EnvMappings, row.EnvMCPMappings, row.EnvVariables = nil, nil, nil
+	row.MCPProxyRef, row.MCPEnvExclusions, row.MCPScope, row.Target = nil, nil, nil, nil
+	return &row
+}
+
+// mergeVarNames overlays the requested names on the binding's current ones.
+func mergeVarNames(current, overrides []models.EnvironmentVariableConfig) []models.EnvironmentVariableConfig {
+	merged := append([]models.EnvironmentVariableConfig(nil), current...)
+	for _, ov := range overrides {
+		replaced := false
+		for i := range merged {
+			if merged[i].Key == ov.Key {
+				merged[i].Name, replaced = ov.Name, true
+			}
+		}
+		if !replaced {
+			merged = append(merged, ov)
+		}
+	}
+	return merged
+}
+
+// renamedVars are the templates whose name differs from the binding's current name for the key.
+func renamedVars(current []models.EnvironmentVariableConfig, templates []EnvConfigTemplate) []EnvConfigTemplate {
+	currentByKey := make(map[string]string, len(current))
+	for _, c := range current {
+		currentByKey[c.Key] = c.Name
+	}
+	var renamed []EnvConfigTemplate
+	for _, t := range templates {
+		if old, ok := currentByKey[t.Key]; ok && old != t.Name {
+			renamed = append(renamed, t)
+		}
+	}
+	return renamed
+}
+
+// removeAgentBindingEnvVars takes the named variables out of the caller's Component, Workload
+// and every environment's ReleaseBinding, best effort, as deleteMCPConfig does.
+func (s *agentConfigurationService) removeAgentBindingEnvVars(
+	ctx context.Context, ouID string, config *models.AgentConfiguration, envs []*models.EnvironmentResponse, names []string,
+) {
+	if len(names) == 0 {
+		return
+	}
+	if err := s.ocClient.RemoveComponentEnvironmentVariables(ctx, ouID, config.ProjectName, config.AgentID, names); err != nil {
+		s.logger.Warn("failed to remove agent binding env vars from Component", "error", err)
+	}
+	if err := s.ocClient.RemoveWorkloadEnvVars(ctx, ouID, config.AgentID, names); err != nil {
+		s.logger.Warn("failed to remove agent binding env vars from Workload", "error", err)
+	}
+	for _, env := range envs {
+		if err := s.ocClient.RemoveReleaseBindingEnvVars(ctx, ouID, config.ProjectName, config.AgentID, env.Name, names); err != nil {
+			s.logger.Warn("failed to remove agent binding env vars from ReleaseBinding", "environment", env.Name, "error", err)
+		}
+	}
+}
+
+// DeleteAgentBinding removes a binding and, when it was exposed, its variables from the caller.
+func (s *agentConfigurationService) DeleteAgentBinding(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string) error {
+	config, err := s.agentBindingOf(ctx, configUUID, ouID, projectName, agentName)
+	if err != nil {
+		return err
+	}
+	return s.deleteAgentBinding(ctx, config, ouID, projectName, agentName)
+}
+
+func (s *agentConfigurationService) deleteAgentBinding(ctx context.Context, config *models.AgentConfiguration, ouID, projectName, agentName string) error {
+	_, policy, err := s.callerPolicy(ctx, ouID, projectName, agentName)
+	if err != nil {
+		return err
+	}
+	if config.Target.ExposeAsEnv && !policy.external() {
+		envs, _, err := s.callerPipelineEnvs(ctx, ouID, projectName)
+		if err != nil {
+			return err
+		}
+		s.removeAgentBindingEnvVars(ctx, ouID, config, envs, uniqueVariableNames(config.EnvVariables))
+	}
+	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return s.agentConfigRepo.Delete(ctx, tx, config.UUID, ouID)
+	}); err != nil {
+		return fmt.Errorf("failed to delete agent binding: %w", err)
+	}
+	audit.Record(
+		ctx, audit.ActionAgentConfigDelete,
+		audit.Org(ouID),
+		audit.ResourceNamed("agent-config", config.UUID.String(), config.Name),
+		audit.Project(projectName),
+		audit.Detail("agentName", agentName),
+		audit.Detail("configName", config.Name),
+		audit.Detail("configType", models.AgentConfigTypeAgent),
+	)
+	return nil
+}
+
+// deleteAgentBindingForAgentDeletion drops the binding's rows only: the caller is being deleted,
+// so there is no workload left to take its variables out of.
+func (s *agentConfigurationService) deleteAgentBindingForAgentDeletion(ctx context.Context, config *models.AgentConfiguration, ouID string) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return s.agentConfigRepo.Delete(ctx, tx, config.UUID, ouID)
+	})
+}
+
+func (s *agentConfigurationService) recordAgentBindingUpdate(
+	ctx context.Context, config *models.AgentConfiguration, ouID, projectName, agentName string, req models.UpdateAgentBindingRequest,
+) {
+	updatedFields := []string{}
+	if req.Description != nil {
+		updatedFields = append(updatedFields, "description")
+	}
+	if req.ExposeAsEnv != nil {
+		updatedFields = append(updatedFields, "exposeAsEnv")
+	}
+	if req.EnvironmentVariables != nil {
+		updatedFields = append(updatedFields, "environmentVariables")
+	}
+	audit.Record(
+		ctx, audit.ActionAgentConfigUpdate,
+		audit.Org(ouID),
+		audit.ResourceNamed("agent-config", config.UUID.String(), config.Name),
+		audit.Project(projectName),
+		audit.Detail("agentName", agentName),
+		audit.Detail("configName", config.Name),
+		audit.Detail("configType", models.AgentConfigTypeAgent),
+		audit.Detail("updatedFields", updatedFields),
+	)
 }

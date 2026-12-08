@@ -107,6 +107,10 @@ type AgentConfigurationService interface {
 	ListSystemManagedConfigs(ctx context.Context, agentID, ouID, projectName, environmentName string) ([]SystemManagedConfigRef, error)
 	// CreateAgentBinding binds the caller agent to a target A2A agent of its organization.
 	CreateAgentBinding(ctx context.Context, ouID, projectName, agentName string, req models.CreateAgentBindingRequest) (*models.AgentBindingResponse, error)
+	GetAgentBinding(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string) (*models.AgentBindingResponse, error)
+	ListAgentBindings(ctx context.Context, ouID, projectName, agentName string, limit, offset int) (*models.AgentBindingListResponse, error)
+	UpdateAgentBinding(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string, req models.UpdateAgentBindingRequest) (*models.AgentBindingResponse, error)
+	DeleteAgentBinding(ctx context.Context, configUUID uuid.UUID, ouID, projectName, agentName string) error
 	// BuildSystemManagedEnvVarsFromConfig constructs system-managed env vars for a given
 	// agent and environment from all DB configs. Used during promotion when the target
 	// environment's ReleaseBinding doesn't have these vars yet.
@@ -2001,8 +2005,8 @@ func (s *agentConfigurationService) Get(ctx context.Context, configUUID uuid.UUI
 		return nil, fmt.Errorf("failed to get configuration: %w", err)
 	}
 
-	// Validate project and agent scoping
-	if config.ProjectName != projectName || config.AgentID != agentName {
+	// Validate project and agent scoping. Agent bindings are read through agent-configs.
+	if config.ProjectName != projectName || config.AgentID != agentName || config.TypeID == models.AgentConfigTypeIDAgent {
 		return nil, utils.ErrAgentConfigNotFound
 	}
 
@@ -3821,6 +3825,9 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	if existingConfig.ProjectName != projectName || existingConfig.AgentID != agentName {
 		return nil, utils.ErrAgentConfigNotFound
 	}
+	if existingConfig.TypeID == models.AgentConfigTypeIDAgent {
+		return nil, fmt.Errorf("%w: update agent bindings through the agent-configs API", utils.ErrInvalidInput)
+	}
 
 	agent, err := s.ocClient.GetComponent(ctx, ouID, projectName, agentName)
 	if err != nil {
@@ -4387,6 +4394,8 @@ func (s *agentConfigurationService) Delete(ctx context.Context, configUUID uuid.
 	switch existingConfig.TypeID {
 	case models.AgentConfigTypeIDMCP:
 		return s.deleteMCPConfig(ctx, existingConfig, ouID, projectName, agentName)
+	case models.AgentConfigTypeIDAgent:
+		return s.deleteAgentBinding(ctx, existingConfig, ouID, projectName, agentName)
 	default:
 		return s.deleteLLMConfig(ctx, existingConfig, ouID, projectName, agentName)
 	}
@@ -4632,6 +4641,9 @@ func (s *agentConfigurationService) DeleteForAgentDeletion(ctx context.Context, 
 
 	if existingConfig.TypeID == models.AgentConfigTypeIDMCP {
 		return s.deleteMCPConfigForAgentDeletion(ctx, existingConfig, ouID)
+	}
+	if existingConfig.TypeID == models.AgentConfigTypeIDAgent {
+		return s.deleteAgentBindingForAgentDeletion(ctx, existingConfig, ouID)
 	}
 
 	s.logger.Info("Deleting agent configuration for agent deletion", "configUUID", existingConfig.UUID, "name", existingConfig.Name)
