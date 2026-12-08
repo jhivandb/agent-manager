@@ -113,6 +113,7 @@ var (
 	ErrAgentCardNotFound             = errors.New("agent card not found")
 	ErrAgentNotDeployedInEnvironment = errors.New("agent is not deployed in this environment")
 	ErrAgentNotA2A                   = errors.New("agent is not an A2A agent")
+	ErrTargetAgentNotFound           = errors.New("target agent not found")
 	ErrAgentCardSourceNotExternal    = errors.New("a card source can be set only for external agents")
 	ErrEnvironmentNotProxied         = errors.New("the environment does not route this agent through its gateway")
 	ErrA2AProxyAgentNotExternal      = errors.New("only external agents can be routed through the gateway")

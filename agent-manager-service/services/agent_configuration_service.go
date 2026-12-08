@@ -105,6 +105,8 @@ type AgentConfigurationService interface {
 	// already decided to refuse, to say which configurations the target environment is
 	// missing rather than describing them all as LLM configuration.
 	ListSystemManagedConfigs(ctx context.Context, agentID, ouID, projectName, environmentName string) ([]SystemManagedConfigRef, error)
+	// CreateAgentBinding binds the caller agent to a target A2A agent of its organization.
+	CreateAgentBinding(ctx context.Context, ouID, projectName, agentName string, req models.CreateAgentBindingRequest) (*models.AgentBindingResponse, error)
 	// BuildSystemManagedEnvVarsFromConfig constructs system-managed env vars for a given
 	// agent and environment from all DB configs. Used during promotion when the target
 	// environment's ReleaseBinding doesn't have these vars yet.
@@ -1316,6 +1318,8 @@ func (s *agentConfigurationService) Create(ctx context.Context, ouID, projectNam
 	switch req.Type {
 	case models.AgentConfigTypeMCP:
 		return s.createMCPConfig(ctx, ouID, projectName, agentID, req, createdBy, policy)
+	case models.AgentConfigTypeAgent:
+		return nil, fmt.Errorf("%w: create agent bindings through the agent-configs API", utils.ErrInvalidInput)
 	default:
 		return s.createLLMConfig(ctx, ouID, projectName, agentID, req, createdBy, policy)
 	}
