@@ -25,6 +25,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
+	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -255,4 +257,27 @@ func TestDeleteForAgentDeletionAgentRow(t *testing.T) {
 	require.NoError(t, svc.DeleteForAgentDeletion(context.Background(), cfg.UUID, abOrg, abCallerProject, abCallerName, false))
 	assert.Empty(t, h.calls, "the agent is being deleted; its workload goes with it")
 	assert.Equal(t, []uuid.UUID{cfg.UUID}, h.deletedCfg)
+}
+
+func TestUpdateAgentBindingResentNamesDuringBuildAllowed(t *testing.T) {
+	h := newBindingHarness(t)
+	cfg := h.existingBinding("finance", true)
+	svc := h.service()
+	withStoredConfig(svc, cfg)
+	svc.ocClient.(*clientmocks.OpenChoreoClientMock).ListBuildsFunc = func(context.Context, string, string, string) ([]*models.BuildResponse, error) {
+		return []*models.BuildResponse{{Status: client.WorkflowStatusRunning}}, nil
+	}
+
+	desc := "Budgets"
+	_, err := svc.UpdateAgentBinding(context.Background(), cfg.UUID, abOrg, abCallerProject, abCallerName,
+		models.UpdateAgentBindingRequest{
+			Description: &desc, ExposeAsEnv: boolPtr(true),
+			EnvironmentVariables: []models.EnvironmentVariableConfig{{Key: "url", Name: "FINANCE_URL"}, {Key: "cardurl", Name: "FINANCE_CARD_URL"}},
+		})
+	require.NoError(t, err, "the console resends unchanged names with every save")
+	assert.Empty(t, h.calls)
+
+	_, err = svc.UpdateAgentBinding(context.Background(), cfg.UUID, abOrg, abCallerProject, abCallerName,
+		models.UpdateAgentBindingRequest{EnvironmentVariables: []models.EnvironmentVariableConfig{{Key: "url", Name: "FIN"}}})
+	require.ErrorIs(t, err, utils.ErrBuildInProgress)
 }

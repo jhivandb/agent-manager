@@ -629,12 +629,6 @@ func (s *agentConfigurationService) UpdateAgentBinding(
 	if !expose && len(req.EnvironmentVariables) > 0 {
 		return nil, fmt.Errorf("%w: environment variable names apply only to a binding exposed as environment variables", utils.ErrInvalidInput)
 	}
-	touchesWorkload := expose != wasExposed || len(req.EnvironmentVariables) > 0
-	if touchesWorkload {
-		if err := s.rejectIfBuildInProgress(ctx, ouID, projectName, agentName, caller.KindName); err != nil {
-			return nil, err
-		}
-	}
 
 	oldNames := agentBindingVarNames(config.EnvVariables)
 	var templates []EnvConfigTemplate
@@ -644,6 +638,14 @@ func (s *agentConfigurationService) UpdateAgentBinding(
 		}
 	}
 	renamed := renamedVars(oldNames, templates)
+
+	// Only a change the workload sees is refused during a build; resending the current names
+	// alongside a description edit is not one.
+	if expose != wasExposed || len(renamed) > 0 {
+		if err := s.rejectIfBuildInProgress(ctx, ouID, projectName, agentName, caller.KindName); err != nil {
+			return nil, err
+		}
+	}
 
 	envs, firstEnvName, err := s.callerPipelineEnvs(ctx, ouID, projectName)
 	if err != nil {
