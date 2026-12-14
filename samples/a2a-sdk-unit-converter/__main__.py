@@ -13,6 +13,7 @@ from a2a.server.tasks import InMemoryTaskStore
 from a2a.types import AgentCapabilities, AgentCard, AgentInterface, AgentSkill
 from a2a.utils.constants import TransportProtocol
 from starlette.applications import Starlette
+from starlette.routing import Mount
 
 from agent_executor import UnitConverterAgentExecutor
 
@@ -23,7 +24,9 @@ args = parser.parse_args()
 
 # The address clients should dial. AMP's gateway rewrites the card it serves,
 # so this only matters when you run the agent on its own.
-PUBLIC_URL = os.getenv("PUBLIC_URL", f"http://localhost:{args.port}").rstrip("/")
+# Both A2A bindings are served under this base path; the agent card stays at the root, where AMP discovers it.
+BASE_PATH = os.getenv("A2A_BASE_PATH", "/v1").rstrip("/")
+PUBLIC_URL = os.getenv("PUBLIC_URL", f"http://localhost:{args.port}").rstrip("/") + BASE_PATH
 
 skill = AgentSkill(
     id="convert_units",
@@ -64,8 +67,8 @@ request_handler = DefaultRequestHandler(
 app = Starlette(
     routes=[
         *create_agent_card_routes(agent_card),
-        *create_jsonrpc_routes(request_handler, rpc_url="/"),
-        *create_rest_routes(request_handler),
+        *create_jsonrpc_routes(request_handler, rpc_url=BASE_PATH or "/"),
+        Mount(BASE_PATH, routes=create_rest_routes(request_handler)),
     ]
 )
 
