@@ -1,3 +1,4 @@
+import argparse
 import logging
 import os
 
@@ -15,11 +16,14 @@ from starlette.applications import Starlette
 
 from agent_executor import UnitConverterAgentExecutor
 
-HOST = os.getenv("HOST", "0.0.0.0")
-PORT = int(os.getenv("A2A_PORT", "9999"))
+parser = argparse.ArgumentParser()
+parser.add_argument("--host", default="0.0.0.0")
+parser.add_argument("--port", type=int, default=9999)
+args = parser.parse_args()
+
 # The address clients should dial. AMP's gateway rewrites the card it serves,
 # so this only matters when you run the agent on its own.
-PUBLIC_URL = os.getenv("PUBLIC_URL", f"http://localhost:{PORT}").rstrip("/")
+PUBLIC_URL = os.getenv("PUBLIC_URL", f"http://localhost:{args.port}").rstrip("/")
 
 skill = AgentSkill(
     id="convert_units",
@@ -67,4 +71,4 @@ app = Starlette(
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
-    uvicorn.run(app, host=HOST, port=PORT)
+    uvicorn.run(app, host=args.host, port=args.port)
