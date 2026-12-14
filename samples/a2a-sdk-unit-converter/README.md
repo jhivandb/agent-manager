@@ -25,7 +25,7 @@ test_client.py      # resolves the card and streams a message
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-python __main__.py          # listens on :9999 (PORT to change)
+python __main__.py          # listens on :9999 (A2A_PORT to change)
 ```
 
 In another shell:

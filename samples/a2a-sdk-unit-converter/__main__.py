@@ -16,7 +16,7 @@ from starlette.applications import Starlette
 from agent_executor import UnitConverterAgentExecutor
 
 HOST = os.getenv("HOST", "0.0.0.0")
-PORT = int(os.getenv("PORT", "9999"))
+PORT = int(os.getenv("A2A_PORT", "9999"))
 # The address clients should dial. AMP's gateway rewrites the card it serves,
 # so this only matters when you run the agent on its own.
 PUBLIC_URL = os.getenv("PUBLIC_URL", f"http://localhost:{PORT}").rstrip("/")
